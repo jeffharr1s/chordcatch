@@ -251,7 +251,7 @@ def detect_bpm(file_path: str) -> Optional[int]:
             return None
         return int(round(tempo_val))
     except Exception as e:  # noqa: BLE001
-        logger.warning("BPM detection failed: %s", e)
+        logger.warning("BPM detection failed: %r", e)
         return None
 
 
