@@ -17,6 +17,7 @@ export type Song = {
   key_guess: string | null;
   refinement_level: number;
   clip_count: number;
+  clip_urls: string[];
   created_at: string;
   updated_at: string;
 };

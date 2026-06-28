@@ -12,6 +12,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 
 import { ChordLyricView } from "@/src/components/ChordLyricView";
+import { ClipPlayer } from "@/src/components/ClipPlayer";
+import { ShareChartButton } from "@/src/components/ShareChartButton";
 import { api, colors, type Session, type Song } from "@/src/lib/api";
 
 export default function SessionDetail() {
@@ -193,13 +195,18 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(245,158,11,0.08)",
     borderWidth: 1,
     borderColor: "rgba(245,158,11,0.25)",
-    marginTop: 18,
-    alignSelf: "flex-start",
   },
   refineText: {
     color: colors.amber,
     fontSize: 12,
     fontWeight: "700",
     letterSpacing: 0.5,
+  },
+  actionRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 18,
+    flexWrap: "wrap",
   },
 });
