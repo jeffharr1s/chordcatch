@@ -1,0 +1,47 @@
+{
+  "summary": "ChordCatch backend iteration 2 fully verified — 25/25 pytest tests pass (16 regression + 9 new). New clip persistence feature works end-to-end: SongOut now exposes clip_urls in the documented /api/uploads/{song_id}/{filename} format; uploading the same audio twice grows the song's clip_urls to length 2 (boundary detection still merges into one song); GET /api/sessions/{id} and GET /api/songs/{id} both return populated clip_urls; the StaticFiles mount at /api/uploads serves the original audio bytes (~1.5MB) over both internal http://localhost:8001 and the external preview URL; bogus song-id and bogus filename both 404; DELETE /api/sessions/{id} removes the on-disk song directory via shutil.rmtree and subsequent GET on the clip URL correctly returns 404. All previous endpoints (sessions CRUD, identify/listen clip modes, refinement→level 2, song GET) still pass. Mongo _id is absent from every payload (recursive check).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "GET /api/sessions", "issue": "N+1 query: list_sessions calls db.songs.count_documents per session in a Python loop. Fine at current limit (500) but should switch to a single $group aggregation for scale."},
+      {"endpoint": "POST /api/sessions/{id}/clip", "issue": "Body is read twice in spirit: content is read into memory then written to a tmp file (for Whisper/ACR) AND a second time to the song_dir. For very large clips this doubles disk I/O. Acceptable for short mobile recordings but worth noting."},
+      {"endpoint": "POST /api/sessions/{id}/clip", "issue": "If session_id refers to an existing session but the saved clip_filename collides with an existing one (uuid4 hex is collision-safe in practice, so this is theoretical only) the StaticFiles write would silently overwrite. Not an issue in practice."},
+      {"endpoint": "GET /api/uploads/{song_id}/{filename}", "issue": "StaticFiles does not enforce that the song_id directory belongs to an existing/active session; orphan files (if any ever leak through a failed delete) would remain publicly readable. Current code paths always clean up so this is theoretical."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_chordcatch.py",
+    "/app/backend/tests/conftest.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "No backend fixes required — every requested iteration-2 behaviour passed on both internal and external base URLs.",
+    "(Optional, carried from iteration 1) Replace per-session count_documents loop in GET /api/sessions with a single aggregation.",
+    "(Optional) Stream UploadFile to disk instead of reading the whole body into memory (await audio.read()) — important once mobile clip sizes grow."
+  ],
+  "critical_code_review_comments": [
+    "server.py is now 570 lines — still under the 700-line guideline but the helpers (acrcloud_identify, whisper_transcribe, generate_chord_chart) would be cleaner as separate modules.",
+    "public_song() recomputes clip_urls on every read from the stored 'clips' filename list — clean, no _id leaks, and url format matches the spec exactly: /api/uploads/{song_id}/{filename}.",
+    "Uploaded file is correctly placed under UPLOAD_DIR/{song_id}/ AFTER boundary detection so the same song accumulates clips in one directory. Good.",
+    "DELETE /api/sessions deletes Mongo song docs FIRST and then walks the collected song IDs to shutil.rmtree their dirs — order is safe (if rmtree fails the DB is already consistent). ignore_errors=True is a sensible choice here.",
+    "StaticFiles is mounted on /api/uploads BEFORE CORSMiddleware is added; FastAPI/Starlette applies middleware to mounted apps regardless of declaration order, so CORS headers are still emitted on the static route — verified by external curl.",
+    "Whisper/ACRCloud failures fall back to None/empty string rather than raising — pipeline keeps moving forward, which is the right UX for a music app.",
+    "Refinement endpoint hard-codes level=2 — acceptable per spec (one-shot polish) but won't allow level=3+ in the future without a small change.",
+    "Allowed audio suffixes whitelist (.mp3/.m4a/.mp4/.wav/.webm/.mpga/.mpeg) is sensible; unknown suffixes default to .m4a (the iOS recording default), which prevents path traversal via suffix and is safe."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_chordcatch.py (added TestClipUrlsAndUploads + TestSessionDeleteRemovesClipFiles classes, 9 new test cases)"
+  ],
+  "success_rate": {"backend": "100% (25/25)", "frontend": "not tested (backend-only review per request)"},
+  "seed_data_creation": "Each test class creates its own TEST_-prefixed session and tears it down in teardown_class; on success the session DELETE also wipes the on-disk uploads/{song_id}/ tree. No residual data left behind.",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Iteration 2 added clip persistence + static /api/uploads route. The regression suite at /app/backend/tests/test_chordcatch.py now contains 25 tests, ~98 seconds wall-clock against the live external preview (Whisper + ACRCloud + Claude Sonnet 4.5 are all real, non-mocked, so each clip upload is ~10-15s). Sample audio at /tmp/audio/sample.mp3 still reliably identifies as 'Angells' by 'Plínio Fabrício' via ACRCloud. UPLOAD_DIR is /app/backend/uploads — populated test artefacts are auto-removed on session delete. The mobile-only 'Share Chart' (expo-sharing) feature was explicitly out of scope per the review request and was not tested.",
+  "rca_of_issue": "N/A — no bugs found. All iteration-2 acceptance criteria met."
+}

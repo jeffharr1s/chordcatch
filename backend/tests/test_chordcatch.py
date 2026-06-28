@@ -281,6 +281,159 @@ class TestSessionDeletionCascades:
         assert requests.get(f"{base_url}/api/songs/{song_id}", timeout=15).status_code == 404
 
 
+# ---------- Iteration 2: clip_urls + static uploads ----------
+class TestClipUrlsAndUploads:
+    """Verify clip_urls population, static /api/uploads serving, and on-disk cleanup."""
+
+    session_id: str = ""
+    song_id: str = ""
+    clip_urls: List[str] = []
+
+    @classmethod
+    def setup_class(cls):
+        r = requests.post(
+            "https://song-notate.preview.emergentagent.com/api/sessions",
+            json={"name": "TEST_clip_urls"},
+            timeout=15,
+        )
+        assert r.status_code == 200, r.text
+        cls.session_id = r.json()["id"]
+
+    @classmethod
+    def teardown_class(cls):
+        if cls.session_id:
+            try:
+                requests.delete(
+                    f"https://song-notate.preview.emergentagent.com/api/sessions/{cls.session_id}",
+                    timeout=15,
+                )
+            except Exception:
+                pass
+
+    def test_first_clip_has_clip_urls_len_1(self, base_url, sample_audio_path):
+        with open(sample_audio_path, "rb") as fh:
+            files = {"audio": ("sample.mp3", fh, "audio/mpeg")}
+            r = requests.post(
+                f"{base_url}/api/sessions/{self.session_id}/clip",
+                files=files,
+                data={"mode": "identify"},
+                timeout=120,
+            )
+        assert r.status_code == 200, r.text
+        song = r.json()["song"]
+        assert "clip_urls" in song, f"clip_urls missing in SongOut: {song}"
+        urls = song["clip_urls"]
+        assert isinstance(urls, list) and len(urls) == 1, f"Expected 1 clip_url, got: {urls}"
+        # Verify URL format: /api/uploads/{song_id}/{filename}
+        prefix = f"/api/uploads/{song['id']}/"
+        assert urls[0].startswith(prefix), f"clip_url format wrong: {urls[0]}"
+        TestClipUrlsAndUploads.song_id = song["id"]
+        TestClipUrlsAndUploads.clip_urls = urls
+        assert not _has_mongo_id(r.json())
+
+    def test_second_clip_same_song_appends_clip_urls(self, base_url, sample_audio_path):
+        with open(sample_audio_path, "rb") as fh:
+            files = {"audio": ("sample.mp3", fh, "audio/mpeg")}
+            r = requests.post(
+                f"{base_url}/api/sessions/{self.session_id}/clip",
+                files=files,
+                data={"mode": "identify"},
+                timeout=120,
+            )
+        assert r.status_code == 200, r.text
+        body = r.json()
+        assert body["new_song_started"] is False
+        song = body["song"]
+        assert song["id"] == TestClipUrlsAndUploads.song_id
+        urls = song["clip_urls"]
+        assert len(urls) == 2, f"Expected clip_urls length 2, got {len(urls)}: {urls}"
+        prefix = f"/api/uploads/{song['id']}/"
+        for u in urls:
+            assert u.startswith(prefix), f"Bad clip_url: {u}"
+        # All filenames unique
+        assert len(set(urls)) == 2
+        TestClipUrlsAndUploads.clip_urls = urls
+
+    def test_get_session_returns_clip_urls(self, base_url):
+        r = requests.get(f"{base_url}/api/sessions/{self.session_id}", timeout=15)
+        assert r.status_code == 200
+        body = r.json()
+        assert len(body["songs"]) == 1
+        song = body["songs"][0]
+        assert song["id"] == TestClipUrlsAndUploads.song_id
+        assert len(song["clip_urls"]) == 2
+        assert sorted(song["clip_urls"]) == sorted(TestClipUrlsAndUploads.clip_urls)
+        assert not _has_mongo_id(body)
+
+    def test_get_song_returns_clip_urls(self, base_url):
+        r = requests.get(f"{base_url}/api/songs/{self.song_id}", timeout=15)
+        assert r.status_code == 200
+        song = r.json()
+        assert len(song["clip_urls"]) == 2
+        assert sorted(song["clip_urls"]) == sorted(TestClipUrlsAndUploads.clip_urls)
+
+    def test_static_clip_route_serves_audio_external(self, base_url):
+        clip_path = TestClipUrlsAndUploads.clip_urls[0]
+        r = requests.get(f"{base_url}{clip_path}", timeout=30)
+        assert r.status_code == 200, f"Expected 200, got {r.status_code}: {r.text[:200]}"
+        # Should be audio bytes; non-empty content
+        assert len(r.content) > 1000, f"Audio body suspiciously small: {len(r.content)} bytes"
+        # Roughly equal to source size (1.5MB)
+        assert len(r.content) > 100_000
+
+    def test_static_clip_route_serves_audio_internal(self, internal_url):
+        clip_path = TestClipUrlsAndUploads.clip_urls[0]
+        r = requests.get(f"{internal_url}{clip_path}", timeout=30)
+        assert r.status_code == 200
+        assert len(r.content) > 100_000
+
+    def test_static_clip_route_404_bogus_song(self, base_url):
+        r = requests.get(f"{base_url}/api/uploads/not-a-song-id/nope.mp3", timeout=15)
+        assert r.status_code == 404
+
+    def test_static_clip_route_404_bogus_filename(self, base_url):
+        r = requests.get(
+            f"{base_url}/api/uploads/{self.song_id}/does-not-exist.mp3", timeout=15
+        )
+        assert r.status_code == 404
+
+
+class TestSessionDeleteRemovesClipFiles:
+    """Spec: DELETE /api/sessions/{id} removes clip files; subsequent GET on clip URL -> 404."""
+
+    def test_delete_removes_disk_files(self, base_url, sample_audio_path):
+        # Create session + upload
+        r = requests.post(f"{base_url}/api/sessions", json={"name": "TEST_disk_cleanup"}, timeout=15)
+        assert r.status_code == 200
+        sid = r.json()["id"]
+
+        with open(sample_audio_path, "rb") as fh:
+            files = {"audio": ("sample.mp3", fh, "audio/mpeg")}
+            r = requests.post(
+                f"{base_url}/api/sessions/{sid}/clip",
+                files=files,
+                data={"mode": "identify"},
+                timeout=120,
+            )
+        assert r.status_code == 200
+        song = r.json()["song"]
+        clip_url = song["clip_urls"][0]
+
+        # Sanity: clip is fetchable BEFORE delete
+        assert requests.get(f"{base_url}{clip_url}", timeout=30).status_code == 200
+
+        # Delete session
+        rd = requests.delete(f"{base_url}/api/sessions/{sid}", timeout=15)
+        assert rd.status_code == 200
+        assert rd.json().get("deleted") is True
+
+        # Clip should now 404 (file removed from disk)
+        r404 = requests.get(f"{base_url}{clip_url}", timeout=15)
+        assert r404.status_code == 404, (
+            f"Expected 404 after session delete, got {r404.status_code}"
+        )
+
+
 # ---------- Internal vs External /api prefix parity ----------
 class TestApiPrefixRouting:
     def test_internal_and_external_sessions(self, base_url, internal_url):

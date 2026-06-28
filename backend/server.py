@@ -21,6 +21,7 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
 import time
 import uuid
@@ -31,6 +32,7 @@ from typing import Any, Dict, List, Optional
 import httpx
 from dotenv import load_dotenv
 from fastapi import APIRouter, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.staticfiles import StaticFiles
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel
 from starlette.middleware.cors import CORSMiddleware
@@ -41,6 +43,9 @@ from emergentintegrations.llm.openai.speech_to_text import OpenAISpeechToText
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
+
+UPLOAD_DIR = ROOT_DIR / "uploads"
+UPLOAD_DIR.mkdir(exist_ok=True)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -98,6 +103,7 @@ class SongOut(BaseModel):
     key_guess: Optional[str] = None
     refinement_level: int = 0
     clip_count: int = 0
+    clip_urls: List[str] = []
     created_at: str
     updated_at: str
 
@@ -115,6 +121,9 @@ def now_iso() -> str:
 
 
 def public_song(doc: Dict[str, Any]) -> SongOut:
+    clips: List[str] = doc.get("clips", []) or []
+    song_id = doc["id"]
+    clip_urls = [f"/api/uploads/{song_id}/{name}" for name in clips]
     return SongOut(
         id=doc["id"],
         session_id=doc["session_id"],
@@ -128,6 +137,7 @@ def public_song(doc: Dict[str, Any]) -> SongOut:
         key_guess=doc.get("key_guess"),
         refinement_level=doc.get("refinement_level", 0),
         clip_count=doc.get("clip_count", 0),
+        clip_urls=clip_urls,
         created_at=doc.get("created_at", ""),
         updated_at=doc.get("updated_at", ""),
     )
@@ -385,10 +395,16 @@ async def get_session(session_id: str):
 
 @api_router.delete("/sessions/{session_id}")
 async def delete_session(session_id: str):
+    # Collect song IDs first so we can remove their audio files on disk.
+    songs = await db.songs.find({"session_id": session_id}, {"_id": 0, "id": 1}).to_list(500)
     await db.songs.delete_many({"session_id": session_id})
     res = await db.sessions.delete_one({"id": session_id})
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Session not found")
+    for s in songs:
+        song_dir = UPLOAD_DIR / s["id"]
+        if song_dir.exists():
+            shutil.rmtree(song_dir, ignore_errors=True)
     return {"deleted": True}
 
 
@@ -406,8 +422,11 @@ async def upload_clip(
     if suffix not in (".mp3", ".m4a", ".mp4", ".wav", ".webm", ".mpga", ".mpeg"):
         suffix = ".m4a"
 
+    # Persist the uploaded clip to disk so it can be played back later.
+    clip_filename = f"{uuid.uuid4().hex}{suffix}"
+    content = await audio.read()
+
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
-        content = await audio.read()
         tmp.write(content)
         tmp_path = tmp.name
 
@@ -451,6 +470,7 @@ async def upload_clip(
             "key_guess": None,
             "refinement_level": 0,
             "clip_count": 1,
+            "clips": [clip_filename],
             "created_at": now_iso(),
             "updated_at": now_iso(),
         }
@@ -459,11 +479,19 @@ async def upload_clip(
         merged = (song_doc.get("raw_lyrics", "") + " " + transcript).strip()
         song_doc["raw_lyrics"] = re.sub(r"\s+", " ", merged)
         song_doc["clip_count"] = song_doc.get("clip_count", 0) + 1
+        song_doc["clips"] = list(song_doc.get("clips") or []) + [clip_filename]
         if acr_meta and acr_meta.get("title") and not song_doc.get("identified"):
             song_doc["title"] = acr_meta.get("title")
             song_doc["artist"] = acr_meta.get("artist")
             song_doc["album"] = acr_meta.get("album")
             song_doc["identified"] = True
+
+    # Now that we know which song this clip belongs to, write it under that
+    # song's directory.
+    song_dir = UPLOAD_DIR / song_doc["id"]
+    song_dir.mkdir(parents=True, exist_ok=True)
+    with open(song_dir / clip_filename, "wb") as out_fh:
+        out_fh.write(content)
 
     refinement_level = 1 if song_doc.get("identified") else 0
     chart_payload = await generate_chord_chart(
@@ -522,6 +550,11 @@ async def get_song(song_id: str):
 
 # ---------- app wiring ----------
 app.include_router(api_router)
+
+# Serve uploaded audio clips so the mobile app can play them back.
+# This path lives under /api/* so the Kubernetes ingress routes it to port 8001.
+app.mount("/api/uploads", StaticFiles(directory=str(UPLOAD_DIR)), name="uploads")
+
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
