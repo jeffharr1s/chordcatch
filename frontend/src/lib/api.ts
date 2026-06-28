@@ -15,6 +15,7 @@ export type Song = {
   raw_lyrics: string;
   chart: ChordSection[];
   key_guess: string | null;
+  bpm: number | null;
   refinement_level: number;
   clip_count: number;
   clip_urls: string[];
@@ -90,6 +91,9 @@ export const api = {
       method: "POST",
     });
     return json<Song>(res);
+  },
+  setlistPdfUrl(sessionId: string): string {
+    return `${BASE}/api/sessions/${sessionId}/setlist.pdf`;
   },
 };
 

@@ -13,6 +13,7 @@ type Props = {
   title: string;
   artist: string | null;
   keyGuess: string | null;
+  bpm?: number | null;
   sections: ChordSection[];
   rawLyrics: string;
   refinementLevel: number;
@@ -32,6 +33,7 @@ export function ShareChartButton({
   title,
   artist,
   keyGuess,
+  bpm,
   sections,
   rawLyrics,
   refinementLevel,
@@ -98,11 +100,18 @@ export function ShareChartButton({
         <ViewShot ref={ref} style={styles.card}>
           <View style={styles.cardHeader}>
             <Text style={styles.brand}>CHORDCATCH</Text>
-            {keyGuess ? (
-              <View style={styles.keyBadge}>
-                <Text style={styles.keyBadgeText}>KEY · {keyGuess}</Text>
-              </View>
-            ) : null}
+            <View style={styles.badgeStack}>
+              {keyGuess ? (
+                <View style={styles.keyBadge}>
+                  <Text style={styles.keyBadgeText}>KEY · {keyGuess}</Text>
+                </View>
+              ) : null}
+              {bpm ? (
+                <View style={styles.keyBadge}>
+                  <Text style={styles.keyBadgeText}>{bpm} BPM</Text>
+                </View>
+              ) : null}
+            </View>
           </View>
           <Text style={styles.cardTitle} numberOfLines={2}>
             {title}
@@ -178,6 +187,10 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "800",
     letterSpacing: 1.5,
+  },
+  badgeStack: {
+    flexDirection: "row",
+    gap: 8,
   },
   cardTitle: {
     color: colors.text,

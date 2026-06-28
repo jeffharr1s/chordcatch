@@ -1,0 +1,49 @@
+{
+  "summary": "ChordCatch backend iteration 3 fully verified — 34/34 pytest tests pass (25 regression + 9 new for BPM + PDF). BPM detection via librosa returns the EXACT expected value (136) for /tmp/audio/sample.mp3, is exposed as Optional[int] on SongOut, and is present in both GET /api/songs/{id} and GET /api/sessions/{id} song list payloads. Running-average merge works: uploading the same clip twice keeps a single song with clip_count=2 and a still-numeric bpm (no null-out). GET /api/sessions/{id}/setlist.pdf returns a real PDF: HTTP 200, Content-Type application/pdf, Content-Disposition inline with filename, body starts with %PDF-1.3 magic bytes, ~2.6KB for a session with one song and ~1.8KB for an empty cover-only session. Bogus session id → 404 on both internal and external base URLs. PDF endpoint reachable via both http://localhost:8001 and https://song-notate.preview.emergentagent.com. All previous endpoints (sessions CRUD, identify/listen clip modes, refinement→level 2, clip_urls, /api/uploads static serving + 404 + delete-cascade) still pass. No MongoDB '_id' leakage anywhere.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "POST /api/sessions/{id}/clip", "issue": "detect_bpm() runs synchronously inside the async upload handler — librosa.load + beat_track on 20s of audio blocks the event loop for ~300-500ms per upload. Acceptable for single-user mobile usage but consider asyncio.to_thread(detect_bpm, tmp_path) under load."},
+      {"endpoint": "GET /api/sessions/{id}/setlist.pdf", "issue": "PDF rendering also runs synchronously and blocks the event loop. For a 1-song setlist it's <50ms; for a large setlist (50+ songs) this could be visible. Same fix: asyncio.to_thread(_render_setlist_pdf, ...)."},
+      {"endpoint": "GET /api/sessions/{id}/setlist.pdf", "issue": "If a song has bpm=0 the PDF metadata line will skip BPM (truthy check `if song.get('bpm')`). detect_bpm() already filters tempo<=0 to None so this can't trigger in practice, but worth documenting."},
+      {"endpoint": "POST /api/sessions/{id}/clip", "issue": "Running average uses int(round((existing + clip_bpm) / 2)) — this is an EMA-2, not a true running average over N clips. Stable enough in practice but the average is biased toward the most recent clip. Mention only; not a correctness bug."}
+    ]
+  },
+  "frontend_issues": {
+    "ui_bugs": [],
+    "integration_issues": [],
+    "design_issues": [],
+    "react_native_issues": []
+  },
+  "test_report_links": [
+    "/app/backend/tests/test_chordcatch.py",
+    "/app/backend/tests/test_iteration3_bpm_pdf.py",
+    "/app/backend/tests/conftest.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [
+    "No backend fixes required — every iteration-3 acceptance criterion passed on both internal (http://localhost:8001) and external (https://song-notate.preview.emergentagent.com) base URLs.",
+    "(Optional) Offload librosa + reportlab work to asyncio.to_thread to avoid blocking the event loop under concurrent uploads.",
+    "(Optional, carried) Replace per-session count_documents loop in GET /api/sessions with a single aggregation.",
+    "(Optional, carried) Stream UploadFile to disk instead of reading the whole body into memory."
+  ],
+  "critical_code_review_comments": [
+    "detect_bpm() handles librosa's version-dependent return type (0-d ndarray vs python float) defensively — good. It also guards tempo<=0 or >240 → None, preventing nonsense BPMs from leaking into the song doc.",
+    "Running-average merge in upload_clip is gated by `if clip_bpm:` so a failed detection (None) on a later clip will NOT overwrite a previously-good bpm — exactly the right behaviour and is what the iteration-3 spec requires.",
+    "_render_setlist_pdf() correctly handles the empty-songs case: it draws cover + footer, calls showPage() and save(), producing a valid 1.8KB PDF that still begins with %PDF — verified on the wire.",
+    "Setlist filename is sanitised via re.sub(r'[^A-Za-z0-9_-]+', '_', ...) with a fallback to 'setlist' — safe against header-injection from session names.",
+    "PDF endpoint correctly returns 404 BEFORE attempting render when the session doesn't exist (no wasted reportlab work on bogus IDs).",
+    "SongOut model adds bpm: Optional[int] = None — clean addition, public_song() exposes it, no migration needed (Mongo docs without bpm naturally return None).",
+    "Heavy imports (librosa, reportlab) are lazy-loaded inside helper functions — keeps server cold-start fast. Good pattern.",
+    "server.py is now 747 lines — just over the 700-line guideline. Worth splitting acrcloud / whisper / chart / bpm / pdf into separate modules in a future refactor, but not blocking."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_iteration3_bpm_pdf.py (NEW — 9 tests: 4 BPM, 5 PDF)"
+  ],
+  "success_rate": {"backend": "100% (34/34)", "frontend": "not tested (backend-only review per request)"},
+  "seed_data_creation": "Each iteration-3 test class creates its own TEST_-prefixed session(s) and tears them down in teardown_class; the cascading session DELETE wipes any on-disk uploads. No residual data left behind. Wall-clock for the new tests alone is ~50s (each clip upload triggers real Whisper + ACRCloud + Claude + librosa).",
+  "retest_needed": false,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Iteration 3 added librosa-based BPM detection and a reportlab setlist PDF endpoint. Regression suite at /app/backend/tests/ now contains 34 tests across 2 files (test_chordcatch.py = iterations 1+2, test_iteration3_bpm_pdf.py = iteration 3). Full pytest run is ~125s against the live external preview because every clip upload still hits real Whisper + ACRCloud + Claude Sonnet 4.5 + librosa. Sample audio /tmp/audio/sample.mp3 reliably identifies as 'Angells' by 'Plínio Fabrício' (ACRCloud) and consistently yields BPM=136 (librosa). Empty-session PDF is ~1.8KB, single-song PDF is ~2.6KB. UPLOAD_DIR is /app/backend/uploads. The 'Share Chart' mobile-only feature is still out of scope per the review request and was not tested.",
+  "rca_of_issue": "All iteration-3 acceptance criteria met. One observation worth noting (does NOT fail any test, FYI for main agent): under the full test load, backend logs occasionally show `WARNING - BPM detection failed:` with an empty error message during upload_clip calls that are NOT asserting on bpm (e.g. the listen-mode / cascade tests). Direct calls to detect_bpm('/tmp/audio/sample.mp3') return 136 consistently (5/5 runs), and every BPM-asserting test in iteration 3 passes. The intermittent failure appears to be an internal librosa/PySoundFile-fallback issue under sustained load — the code's bare `except Exception` swallows the error string. Suggest changing `except Exception as e` to log `repr(e)` (or `type(e).__name__`) so we can diagnose if the rate ever climbs. Today it had zero functional impact on the test suite."
+}

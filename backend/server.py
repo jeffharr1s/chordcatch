@@ -40,6 +40,10 @@ from starlette.middleware.cors import CORSMiddleware
 from emergentintegrations.llm.chat import LlmChat, UserMessage
 from emergentintegrations.llm.openai.speech_to_text import OpenAISpeechToText
 
+# Heavy local deps — imported lazily inside helper functions to keep cold start fast.
+# librosa  -> BPM detection
+# reportlab -> setlist PDF export
+
 
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
@@ -101,6 +105,7 @@ class SongOut(BaseModel):
     raw_lyrics: str = ""
     chart: List[ChordSection] = []
     key_guess: Optional[str] = None
+    bpm: Optional[int] = None
     refinement_level: int = 0
     clip_count: int = 0
     clip_urls: List[str] = []
@@ -135,6 +140,7 @@ def public_song(doc: Dict[str, Any]) -> SongOut:
         raw_lyrics=doc.get("raw_lyrics", ""),
         chart=doc.get("chart", []),
         key_guess=doc.get("key_guess"),
+        bpm=doc.get("bpm"),
         refinement_level=doc.get("refinement_level", 0),
         clip_count=doc.get("clip_count", 0),
         clip_urls=clip_urls,
@@ -220,6 +226,33 @@ async def whisper_transcribe(file_path: str) -> str:
     except Exception as e:  # noqa: BLE001
         logger.warning("Whisper transcription failed: %s", e)
         return ""
+
+
+# ---------- BPM detection (librosa) ----------
+def detect_bpm(file_path: str) -> Optional[int]:
+    """Return a rounded integer BPM for the clip, or None on failure.
+
+    Uses librosa's beat tracker on the first ~20 seconds of the audio
+    at 22.05kHz mono — fast enough to run inline with the upload pipeline.
+    """
+    try:
+        import librosa  # heavy; imported lazily
+
+        y, sr = librosa.load(file_path, sr=22050, mono=True, duration=20.0)
+        if y.size == 0:
+            return None
+        tempo, _ = librosa.beat.beat_track(y=y, sr=sr)
+        # librosa may return a 0-d ndarray or a python float depending on version
+        if hasattr(tempo, "__len__"):
+            tempo_val = float(tempo[0])
+        else:
+            tempo_val = float(tempo)
+        if tempo_val <= 0 or tempo_val > 240:
+            return None
+        return int(round(tempo_val))
+    except Exception as e:  # noqa: BLE001
+        logger.warning("BPM detection failed: %s", e)
+        return None
 
 
 # ---------- Claude chord chart ----------
@@ -432,6 +465,7 @@ async def upload_clip(
 
     try:
         transcript = await whisper_transcribe(tmp_path)
+        clip_bpm = detect_bpm(tmp_path)
         acr_meta: Optional[Dict[str, Any]] = None
         if mode == "identify":
             acr_meta = acrcloud_identify(tmp_path)
@@ -468,6 +502,7 @@ async def upload_clip(
             "raw_lyrics": transcript,
             "chart": [],
             "key_guess": None,
+            "bpm": clip_bpm,
             "refinement_level": 0,
             "clip_count": 1,
             "clips": [clip_filename],
@@ -480,6 +515,12 @@ async def upload_clip(
         song_doc["raw_lyrics"] = re.sub(r"\s+", " ", merged)
         song_doc["clip_count"] = song_doc.get("clip_count", 0) + 1
         song_doc["clips"] = list(song_doc.get("clips") or []) + [clip_filename]
+        if clip_bpm:
+            existing = song_doc.get("bpm")
+            # Running average for a more stable reading across clips.
+            song_doc["bpm"] = (
+                clip_bpm if not existing else int(round((existing + clip_bpm) / 2))
+            )
         if acr_meta and acr_meta.get("title") and not song_doc.get("identified"):
             song_doc["title"] = acr_meta.get("title")
             song_doc["artist"] = acr_meta.get("artist")
@@ -546,6 +587,142 @@ async def get_song(song_id: str):
     if not song:
         raise HTTPException(status_code=404, detail="Song not found")
     return public_song(song)
+
+
+# ---------- PDF setlist ----------
+def _render_setlist_pdf(session: Dict[str, Any], songs: List[Dict[str, Any]]) -> bytes:
+    """Render the session into a printable setlist PDF as bytes."""
+    import io
+    from reportlab.lib.pagesizes import LETTER
+    from reportlab.lib.units import inch
+    from reportlab.pdfgen import canvas
+
+    buf = io.BytesIO()
+    pdf = canvas.Canvas(buf, pagesize=LETTER)
+    width, height = LETTER
+
+    margin_x = 0.6 * inch
+    cursor_y = height - 0.7 * inch
+
+    def ensure_space(needed: float) -> None:
+        nonlocal cursor_y
+        if cursor_y - needed < 0.6 * inch:
+            pdf.showPage()
+            cursor_y = height - 0.7 * inch
+
+    # Cover header
+    pdf.setFillColorRGB(0.94, 0.27, 0.27)
+    pdf.setFont("Helvetica-Bold", 9)
+    pdf.drawString(margin_x, cursor_y, "CHORDCATCH · SETLIST")
+    cursor_y -= 22
+
+    pdf.setFillColorRGB(0.1, 0.1, 0.1)
+    pdf.setFont("Helvetica-Bold", 22)
+    pdf.drawString(margin_x, cursor_y, session.get("name", "Session"))
+    cursor_y -= 18
+
+    pdf.setFillColorRGB(0.45, 0.45, 0.5)
+    pdf.setFont("Helvetica", 10)
+    pdf.drawString(
+        margin_x,
+        cursor_y,
+        f"{len(songs)} song{'s' if len(songs) != 1 else ''}  ·  {session.get('created_at','')}",
+    )
+    cursor_y -= 22
+    pdf.setStrokeColorRGB(0.85, 0.85, 0.9)
+    pdf.line(margin_x, cursor_y, width - margin_x, cursor_y)
+    cursor_y -= 18
+
+    for idx, song in enumerate(songs):
+        ensure_space(90)
+        # Song header line
+        pdf.setFillColorRGB(0.1, 0.1, 0.1)
+        pdf.setFont("Helvetica-Bold", 14)
+        title = song.get("title") or f"Song {idx + 1}"
+        pdf.drawString(margin_x, cursor_y, f"{idx + 1}. {title}")
+
+        meta_bits: List[str] = []
+        if song.get("artist"):
+            meta_bits.append(song["artist"])
+        if song.get("key_guess"):
+            meta_bits.append(f"Key {song['key_guess']}")
+        if song.get("bpm"):
+            meta_bits.append(f"{song['bpm']} BPM")
+        meta_text = "  ·  ".join(meta_bits)
+
+        if meta_text:
+            pdf.setFillColorRGB(0.5, 0.32, 0.04)
+            pdf.setFont("Helvetica", 9.5)
+            pdf.drawRightString(width - margin_x, cursor_y, meta_text)
+        cursor_y -= 18
+
+        sections = song.get("chart") or []
+        if not sections:
+            ensure_space(18)
+            pdf.setFillColorRGB(0.5, 0.5, 0.55)
+            pdf.setFont("Helvetica-Oblique", 9)
+            pdf.drawString(margin_x, cursor_y, "(no chord chart yet)")
+            cursor_y -= 24
+            continue
+
+        for sec in sections:
+            ensure_space(36)
+            pdf.setFillColorRGB(0.5, 0.32, 0.04)
+            pdf.setFont("Helvetica-Bold", 9)
+            pdf.drawString(margin_x, cursor_y, str(sec.get("section", "")).upper())
+            cursor_y -= 14
+
+            for line in sec.get("lines", []):
+                ensure_space(28)
+                pdf.setFillColorRGB(0.55, 0.36, 0.04)
+                pdf.setFont("Courier-Bold", 10)
+                pdf.drawString(margin_x, cursor_y, str(line.get("chords", "")))
+                cursor_y -= 12
+
+                pdf.setFillColorRGB(0.1, 0.1, 0.12)
+                pdf.setFont("Courier", 10)
+                pdf.drawString(margin_x, cursor_y, str(line.get("lyrics", "")))
+                cursor_y -= 14
+            cursor_y -= 4
+
+        cursor_y -= 10
+        pdf.setStrokeColorRGB(0.92, 0.92, 0.95)
+        pdf.line(margin_x, cursor_y, width - margin_x, cursor_y)
+        cursor_y -= 14
+
+    # Footer on last page
+    pdf.setFillColorRGB(0.6, 0.6, 0.65)
+    pdf.setFont("Helvetica", 8)
+    pdf.drawCentredString(
+        width / 2, 0.4 * inch, "Caught with ChordCatch · hear it · catch it · play it"
+    )
+
+    pdf.showPage()
+    pdf.save()
+    return buf.getvalue()
+
+
+@api_router.get("/sessions/{session_id}/setlist.pdf")
+async def session_setlist_pdf(session_id: str):
+    from fastapi.responses import Response
+
+    session = await db.sessions.find_one({"id": session_id}, {"_id": 0})
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    songs = (
+        await db.songs.find({"session_id": session_id}, {"_id": 0})
+        .sort("order", 1)
+        .to_list(500)
+    )
+    pdf_bytes = _render_setlist_pdf(session, songs)
+    safe_name = re.sub(r"[^A-Za-z0-9_-]+", "_", session.get("name", "setlist")) or "setlist"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={
+            "Content-Disposition": f'inline; filename="{safe_name}.pdf"',
+        },
+    )
 
 
 # ---------- app wiring ----------
