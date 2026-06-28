@@ -1,60 +1,527 @@
-from fastapi import FastAPI, APIRouter
-from dotenv import load_dotenv
-from starlette.middleware.cors import CORSMiddleware
-from motor.motor_asyncio import AsyncIOMotorClient
-import os
+"""
+ChordCatch backend.
+
+Pipeline per uploaded audio clip:
+  1. Whisper (via Emergent LLM key) -> lyric transcript
+  2. ACRCloud (if mode=='identify')  -> song metadata (title/artist/album)
+  3. Boundary detection: if recognised title differs from the last song
+     in the session, OR there is no prior song, start a NEW song.
+     Otherwise append the new transcript to the in-progress song.
+  4. Claude Sonnet 4.5 (via Emergent LLM key) -> structured chord-over-lyric chart
+     The chart is JSON: [{section, lines:[{chords, lyrics}]}].
+     refinement_level: 0 = raw stream, 1 = identified, 2 = restructured.
+"""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import json
 import logging
-from pathlib import Path
-from pydantic import BaseModel, Field
-from typing import List
+import os
+import re
+import tempfile
+import time
 import uuid
-from datetime import datetime
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+
+import httpx
+from dotenv import load_dotenv
+from fastapi import APIRouter, FastAPI, File, Form, HTTPException, UploadFile
+from motor.motor_asyncio import AsyncIOMotorClient
+from pydantic import BaseModel
+from starlette.middleware.cors import CORSMiddleware
+
+from emergentintegrations.llm.chat import LlmChat, UserMessage
+from emergentintegrations.llm.openai.speech_to_text import OpenAISpeechToText
 
 
 ROOT_DIR = Path(__file__).parent
-load_dotenv(ROOT_DIR / '.env')
+load_dotenv(ROOT_DIR / ".env")
 
-# MongoDB connection
-mongo_url = os.environ['MONGO_URL']
-client = AsyncIOMotorClient(mongo_url)
-db = client[os.environ['DB_NAME']]
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+)
+logger = logging.getLogger("chordcatch")
 
-# Create the main app without a prefix
-app = FastAPI()
+# ---------- config ----------
+MONGO_URL = os.environ["MONGO_URL"]
+DB_NAME = os.environ["DB_NAME"]
+ACR_HOST = os.environ.get("ACRCLOUD_HOST", "")
+ACR_KEY = os.environ.get("ACRCLOUD_ACCESS_KEY", "")
+ACR_SECRET = os.environ.get("ACRCLOUD_ACCESS_SECRET", "")
+EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY", "")
 
-# Create a router with the /api prefix
+client = AsyncIOMotorClient(MONGO_URL)
+db = client[DB_NAME]
+
+app = FastAPI(title="ChordCatch API")
 api_router = APIRouter(prefix="/api")
 
 
-# Define Models
-class StatusCheck(BaseModel):
-    id: str = Field(default_factory=lambda: str(uuid.uuid4()))
-    client_name: str
-    timestamp: datetime = Field(default_factory=datetime.utcnow)
+# ---------- Pydantic models ----------
+class SessionCreate(BaseModel):
+    name: Optional[str] = None
 
-class StatusCheckCreate(BaseModel):
-    client_name: str
 
-# Add your routes to the router instead of directly to app
+class SessionOut(BaseModel):
+    id: str
+    name: str
+    created_at: str
+    song_count: int = 0
+
+
+class ChordLyricLine(BaseModel):
+    chords: str
+    lyrics: str
+
+
+class ChordSection(BaseModel):
+    section: str
+    lines: List[ChordLyricLine]
+
+
+class SongOut(BaseModel):
+    id: str
+    session_id: str
+    order: int
+    title: Optional[str] = None
+    artist: Optional[str] = None
+    album: Optional[str] = None
+    identified: bool = False
+    raw_lyrics: str = ""
+    chart: List[ChordSection] = []
+    key_guess: Optional[str] = None
+    refinement_level: int = 0
+    clip_count: int = 0
+    created_at: str
+    updated_at: str
+
+
+class ClipUploadResult(BaseModel):
+    session_id: str
+    song: SongOut
+    new_song_started: bool
+    transcript_added: str
+
+
+# ---------- helpers ----------
+def now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def public_song(doc: Dict[str, Any]) -> SongOut:
+    return SongOut(
+        id=doc["id"],
+        session_id=doc["session_id"],
+        order=doc.get("order", 0),
+        title=doc.get("title"),
+        artist=doc.get("artist"),
+        album=doc.get("album"),
+        identified=doc.get("identified", False),
+        raw_lyrics=doc.get("raw_lyrics", ""),
+        chart=doc.get("chart", []),
+        key_guess=doc.get("key_guess"),
+        refinement_level=doc.get("refinement_level", 0),
+        clip_count=doc.get("clip_count", 0),
+        created_at=doc.get("created_at", ""),
+        updated_at=doc.get("updated_at", ""),
+    )
+
+
+# ---------- ACRCloud ----------
+def acrcloud_identify(file_path: str) -> Optional[Dict[str, Any]]:
+    """Return the first identified track's dict or None if nothing recognised."""
+    if not (ACR_HOST and ACR_KEY and ACR_SECRET):
+        return None
+
+    http_method = "POST"
+    http_uri = "/v1/identify"
+    data_type = "audio"
+    signature_version = "1"
+    timestamp = int(time.time())
+
+    string_to_sign = "\n".join(
+        [http_method, http_uri, ACR_KEY, data_type, signature_version, str(timestamp)]
+    )
+    digest = hmac.new(
+        ACR_SECRET.encode("ascii"),
+        string_to_sign.encode("ascii"),
+        hashlib.sha1,
+    ).digest()
+    signature = base64.b64encode(digest).decode("ascii")
+
+    sample_bytes = os.path.getsize(file_path)
+    with open(file_path, "rb") as fh:
+        files = {"sample": (os.path.basename(file_path), fh, "audio/mpeg")}
+        data = {
+            "access_key": ACR_KEY,
+            "sample_bytes": str(sample_bytes),
+            "timestamp": str(timestamp),
+            "signature": signature,
+            "data_type": data_type,
+            "signature_version": signature_version,
+        }
+        url = f"https://{ACR_HOST}{http_uri}"
+        try:
+            with httpx.Client(timeout=20.0) as hc:
+                resp = hc.post(url, files=files, data=data)
+                resp.raise_for_status()
+                payload = resp.json()
+        except Exception as e:  # noqa: BLE001
+            logger.warning("ACRCloud call failed: %s", e)
+            return None
+
+    status = payload.get("status", {})
+    if status.get("code") != 0:
+        logger.info("ACRCloud no match: %s", status.get("msg"))
+        return None
+    tracks = payload.get("metadata", {}).get("music", [])
+    if not tracks:
+        return None
+    t = tracks[0]
+    artists = t.get("artists", [{}])
+    return {
+        "title": t.get("title"),
+        "artist": artists[0].get("name") if artists else None,
+        "album": (t.get("album") or {}).get("name"),
+        "isrc": (t.get("external_ids") or {}).get("isrc"),
+        "genres": [g.get("name") for g in (t.get("genres") or []) if g.get("name")],
+        "release_date": t.get("release_date"),
+    }
+
+
+# ---------- Whisper ----------
+async def whisper_transcribe(file_path: str) -> str:
+    if not EMERGENT_LLM_KEY:
+        return ""
+    try:
+        stt = OpenAISpeechToText(api_key=EMERGENT_LLM_KEY)
+        with open(file_path, "rb") as fh:
+            result = await stt.transcribe(file=fh, model="whisper-1", response_format="json")
+        if isinstance(result, dict):
+            return (result.get("text") or "").strip()
+        text = getattr(result, "text", None)
+        return (text or "").strip()
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Whisper transcription failed: %s", e)
+        return ""
+
+
+# ---------- Claude chord chart ----------
+CHART_SYSTEM = (
+    "You are an expert music theorist, transcriber and producer. "
+    "Given partial-or-full lyrics for a song, optionally with its title/artist, you produce "
+    "a structured chord-over-lyric chart. Always answer with STRICT JSON only — no prose. "
+    "Schema:\n"
+    "{\n"
+    '  "key": "G",                  // best guess at the song key (e.g. G, Em, C#, etc.) or null\n'
+    '  "sections": [\n'
+    '    {\n'
+    '      "section": "Verse 1",    // section label\n'
+    '      "lines": [\n'
+    '        { "chords": "G       D        Em      C", "lyrics": "She was just seventeen, you know what I mean" }\n'
+    "      ]\n"
+    "    }\n"
+    "  ]\n"
+    "}\n"
+    "Rules:\n"
+    "- Use only common chord symbols (G, Em, Cmaj7, F#m, Bb, A7, etc.).\n"
+    "- IMPORTANT: 'chords' must use spaces so each chord lines up roughly above the syllable it falls on. "
+    "Use a monospace mental model: count characters.\n"
+    "- If you receive only fragmented/messy lyrics with no clear structure, still emit a best-effort chart "
+    "with whatever sections you can infer (e.g. 'Stream', 'Fragment') and short lines. "
+    "Refinement happens later — produce something useful now.\n"
+    "- If a known song is given by title+artist, use the canonical chord progression for that song.\n"
+    "- Never include explanation, markdown fences or comments. Output JSON only."
+)
+
+
+def _extract_json(raw: str) -> Optional[Dict[str, Any]]:
+    if not raw:
+        return None
+    try:
+        return json.loads(raw)
+    except Exception:
+        pass
+    m = re.search(r"\{.*\}", raw, re.DOTALL)
+    if not m:
+        return None
+    try:
+        return json.loads(m.group(0))
+    except Exception:
+        return None
+
+
+async def generate_chord_chart(
+    *,
+    lyrics: str,
+    title: Optional[str],
+    artist: Optional[str],
+    refinement_level: int,
+) -> Dict[str, Any]:
+    if not EMERGENT_LLM_KEY:
+        return {"key": None, "sections": []}
+
+    if refinement_level >= 2:
+        instruction = (
+            "FINAL PASS. Re-organise the lyrics into clean, standard song sections "
+            "(Intro/Verse/Pre-Chorus/Chorus/Bridge/Outro). Merge duplicate lines, "
+            "clean obvious transcription errors, and produce a polished final chart."
+        )
+    elif refinement_level == 1:
+        instruction = (
+            "Song identified. Produce a tighter chart using the canonical progression "
+            "for this song if known, while staying faithful to the transcribed lyrics."
+        )
+    else:
+        instruction = (
+            "First pass on a freshly recorded clip. The lyrics may be short, partial, "
+            "or messy — emit a best-effort chart with whatever sections fit."
+        )
+
+    user_prompt = (
+        f"{instruction}\n\n"
+        f"Title: {title or 'Unknown'}\n"
+        f"Artist: {artist or 'Unknown'}\n\n"
+        f"Lyrics so far:\n\"\"\"\n{lyrics.strip() or '[no lyrics yet]'}\n\"\"\"\n\n"
+        "Respond with the JSON chart only."
+    )
+
+    try:
+        chat = (
+            LlmChat(
+                api_key=EMERGENT_LLM_KEY,
+                session_id=f"chart-{uuid.uuid4()}",
+                system_message=CHART_SYSTEM,
+            )
+            .with_model("anthropic", "claude-sonnet-4-5-20250929")
+            .with_params(max_tokens=2000)
+        )
+        msg = UserMessage(text=user_prompt)
+        raw = await chat.send_message(msg)
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Claude chord generation failed: %s", e)
+        return {"key": None, "sections": []}
+
+    parsed = _extract_json(raw) or {}
+    sections = parsed.get("sections") or []
+    cleaned: List[Dict[str, Any]] = []
+    for s in sections:
+        if not isinstance(s, dict):
+            continue
+        lines = s.get("lines") or []
+        cleaned_lines = []
+        for line in lines:
+            if not isinstance(line, dict):
+                continue
+            cleaned_lines.append(
+                {
+                    "chords": str(line.get("chords") or ""),
+                    "lyrics": str(line.get("lyrics") or ""),
+                }
+            )
+        if cleaned_lines:
+            cleaned.append(
+                {"section": str(s.get("section") or "Section"), "lines": cleaned_lines}
+            )
+    return {"key": parsed.get("key"), "sections": cleaned}
+
+
+# ---------- routes ----------
 @api_router.get("/")
 async def root():
-    return {"message": "Hello World"}
+    return {"service": "chordcatch", "ok": True}
 
-@api_router.post("/status", response_model=StatusCheck)
-async def create_status_check(input: StatusCheckCreate):
-    status_dict = input.dict()
-    status_obj = StatusCheck(**status_dict)
-    _ = await db.status_checks.insert_one(status_obj.dict())
-    return status_obj
 
-@api_router.get("/status", response_model=List[StatusCheck])
-async def get_status_checks():
-    status_checks = await db.status_checks.find().to_list(1000)
-    return [StatusCheck(**status_check) for status_check in status_checks]
+@api_router.post("/sessions", response_model=SessionOut)
+async def create_session(body: SessionCreate):
+    sid = str(uuid.uuid4())
+    doc = {
+        "id": sid,
+        "name": (body.name or f"Session {datetime.now().strftime('%b %d, %H:%M')}").strip(),
+        "created_at": now_iso(),
+    }
+    await db.sessions.insert_one(doc)
+    return SessionOut(id=sid, name=doc["name"], created_at=doc["created_at"], song_count=0)
 
-# Include the router in the main app
+
+@api_router.get("/sessions", response_model=List[SessionOut])
+async def list_sessions():
+    sessions = await db.sessions.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    out: List[SessionOut] = []
+    for s in sessions:
+        count = await db.songs.count_documents({"session_id": s["id"]})
+        out.append(
+            SessionOut(
+                id=s["id"],
+                name=s.get("name", "Untitled"),
+                created_at=s.get("created_at", ""),
+                song_count=count,
+            )
+        )
+    return out
+
+
+@api_router.get("/sessions/{session_id}")
+async def get_session(session_id: str):
+    session = await db.sessions.find_one({"id": session_id}, {"_id": 0})
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+    songs = (
+        await db.songs.find({"session_id": session_id}, {"_id": 0})
+        .sort("order", 1)
+        .to_list(500)
+    )
+    return {
+        "session": session,
+        "songs": [public_song(s).dict() for s in songs],
+    }
+
+
+@api_router.delete("/sessions/{session_id}")
+async def delete_session(session_id: str):
+    await db.songs.delete_many({"session_id": session_id})
+    res = await db.sessions.delete_one({"id": session_id})
+    if res.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return {"deleted": True}
+
+
+@api_router.post("/sessions/{session_id}/clip", response_model=ClipUploadResult)
+async def upload_clip(
+    session_id: str,
+    audio: UploadFile = File(...),
+    mode: str = Form("identify"),
+):
+    session = await db.sessions.find_one({"id": session_id}, {"_id": 0})
+    if not session:
+        raise HTTPException(status_code=404, detail="Session not found")
+
+    suffix = os.path.splitext(audio.filename or "")[1].lower() or ".m4a"
+    if suffix not in (".mp3", ".m4a", ".mp4", ".wav", ".webm", ".mpga", ".mpeg"):
+        suffix = ".m4a"
+
+    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+        content = await audio.read()
+        tmp.write(content)
+        tmp_path = tmp.name
+
+    try:
+        transcript = await whisper_transcribe(tmp_path)
+        acr_meta: Optional[Dict[str, Any]] = None
+        if mode == "identify":
+            acr_meta = acrcloud_identify(tmp_path)
+    finally:
+        try:
+            os.unlink(tmp_path)
+        except OSError:
+            pass
+
+    last_song = await db.songs.find_one(
+        {"session_id": session_id}, {"_id": 0}, sort=[("order", -1)]
+    )
+
+    new_song_started = False
+    if last_song is None:
+        new_song_started = True
+    else:
+        if acr_meta and acr_meta.get("title"):
+            last_title = (last_song.get("title") or "").strip().lower()
+            new_title = (acr_meta["title"] or "").strip().lower()
+            if last_title and new_title and last_title != new_title:
+                new_song_started = True
+
+    if new_song_started:
+        order = (last_song.get("order", -1) + 1) if last_song else 0
+        song_doc: Dict[str, Any] = {
+            "id": str(uuid.uuid4()),
+            "session_id": session_id,
+            "order": order,
+            "title": (acr_meta or {}).get("title"),
+            "artist": (acr_meta or {}).get("artist"),
+            "album": (acr_meta or {}).get("album"),
+            "identified": bool(acr_meta and acr_meta.get("title")),
+            "raw_lyrics": transcript,
+            "chart": [],
+            "key_guess": None,
+            "refinement_level": 0,
+            "clip_count": 1,
+            "created_at": now_iso(),
+            "updated_at": now_iso(),
+        }
+    else:
+        song_doc = dict(last_song)  # type: ignore[arg-type]
+        merged = (song_doc.get("raw_lyrics", "") + " " + transcript).strip()
+        song_doc["raw_lyrics"] = re.sub(r"\s+", " ", merged)
+        song_doc["clip_count"] = song_doc.get("clip_count", 0) + 1
+        if acr_meta and acr_meta.get("title") and not song_doc.get("identified"):
+            song_doc["title"] = acr_meta.get("title")
+            song_doc["artist"] = acr_meta.get("artist")
+            song_doc["album"] = acr_meta.get("album")
+            song_doc["identified"] = True
+
+    refinement_level = 1 if song_doc.get("identified") else 0
+    chart_payload = await generate_chord_chart(
+        lyrics=song_doc.get("raw_lyrics", ""),
+        title=song_doc.get("title"),
+        artist=song_doc.get("artist"),
+        refinement_level=refinement_level,
+    )
+    song_doc["chart"] = chart_payload.get("sections", [])
+    song_doc["key_guess"] = chart_payload.get("key")
+    song_doc["refinement_level"] = refinement_level
+    song_doc["updated_at"] = now_iso()
+
+    await db.songs.update_one(
+        {"id": song_doc["id"]},
+        {"$set": {k: v for k, v in song_doc.items() if k != "_id"}},
+        upsert=True,
+    )
+
+    return ClipUploadResult(
+        session_id=session_id,
+        song=public_song(song_doc),
+        new_song_started=new_song_started,
+        transcript_added=transcript,
+    )
+
+
+@api_router.post("/songs/{song_id}/refine", response_model=SongOut)
+async def refine_song(song_id: str):
+    song = await db.songs.find_one({"id": song_id}, {"_id": 0})
+    if not song:
+        raise HTTPException(status_code=404, detail="Song not found")
+
+    new_level = 2
+    chart_payload = await generate_chord_chart(
+        lyrics=song.get("raw_lyrics", ""),
+        title=song.get("title"),
+        artist=song.get("artist"),
+        refinement_level=new_level,
+    )
+    song["chart"] = chart_payload.get("sections", [])
+    song["key_guess"] = chart_payload.get("key")
+    song["refinement_level"] = new_level
+    song["updated_at"] = now_iso()
+    await db.songs.update_one({"id": song_id}, {"$set": {k: v for k, v in song.items() if k != "_id"}})
+    return public_song(song)
+
+
+@api_router.get("/songs/{song_id}", response_model=SongOut)
+async def get_song(song_id: str):
+    song = await db.songs.find_one({"id": song_id}, {"_id": 0})
+    if not song:
+        raise HTTPException(status_code=404, detail="Song not found")
+    return public_song(song)
+
+
+# ---------- app wiring ----------
 app.include_router(api_router)
-
 app.add_middleware(
     CORSMiddleware,
     allow_credentials=True,
@@ -63,12 +530,6 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
-)
-logger = logging.getLogger(__name__)
 
 @app.on_event("shutdown")
 async def shutdown_db_client():

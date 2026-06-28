@@ -1,0 +1,104 @@
+// API client for the ChordCatch backend.
+const BASE = process.env.EXPO_PUBLIC_BACKEND_URL;
+
+export type ChordLine = { chords: string; lyrics: string };
+export type ChordSection = { section: string; lines: ChordLine[] };
+
+export type Song = {
+  id: string;
+  session_id: string;
+  order: number;
+  title: string | null;
+  artist: string | null;
+  album: string | null;
+  identified: boolean;
+  raw_lyrics: string;
+  chart: ChordSection[];
+  key_guess: string | null;
+  refinement_level: number;
+  clip_count: number;
+  created_at: string;
+  updated_at: string;
+};
+
+export type Session = {
+  id: string;
+  name: string;
+  created_at: string;
+  song_count: number;
+};
+
+export type ClipResult = {
+  session_id: string;
+  song: Song;
+  new_song_started: boolean;
+  transcript_added: string;
+};
+
+async function json<T>(res: Response): Promise<T> {
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`API ${res.status}: ${text.slice(0, 200)}`);
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  async createSession(name?: string): Promise<Session> {
+    const res = await fetch(`${BASE}/api/sessions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    return json<Session>(res);
+  },
+  async listSessions(): Promise<Session[]> {
+    const res = await fetch(`${BASE}/api/sessions`);
+    return json<Session[]>(res);
+  },
+  async getSession(id: string): Promise<{ session: Session; songs: Song[] }> {
+    const res = await fetch(`${BASE}/api/sessions/${id}`);
+    return json(res);
+  },
+  async deleteSession(id: string): Promise<void> {
+    await fetch(`${BASE}/api/sessions/${id}`, { method: "DELETE" });
+  },
+  async uploadClip(
+    sessionId: string,
+    fileUri: string,
+    mode: "identify" | "listen",
+  ): Promise<ClipResult> {
+    const form = new FormData();
+    const name = `clip-${Date.now()}.m4a`;
+    // React Native FormData file shape
+    form.append("audio", {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      uri: fileUri,
+      name,
+      type: "audio/m4a",
+    } as any);
+    form.append("mode", mode);
+    const res = await fetch(`${BASE}/api/sessions/${sessionId}/clip`, {
+      method: "POST",
+      body: form,
+    });
+    return json<ClipResult>(res);
+  },
+  async refineSong(songId: string): Promise<Song> {
+    const res = await fetch(`${BASE}/api/songs/${songId}/refine`, {
+      method: "POST",
+    });
+    return json<Song>(res);
+  },
+};
+
+export const colors = {
+  bg: "#0A0A0A",
+  surface: "#121212",
+  elevated: "#1C1C1E",
+  accent: "#EF4444",
+  amber: "#F59E0B",
+  text: "#FAFAFA",
+  textDim: "#A1A1AA",
+  border: "rgba(255,255,255,0.10)",
+};
