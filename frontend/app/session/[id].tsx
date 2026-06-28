@@ -10,6 +10,8 @@ import {
 import { useFocusEffect, useLocalSearchParams, useRouter, Stack } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
+import * as FileSystem from "expo-file-system";
+import * as Sharing from "expo-sharing";
 
 import { ChordLyricView } from "@/src/components/ChordLyricView";
 import { ClipPlayer } from "@/src/components/ClipPlayer";
@@ -24,6 +26,7 @@ export default function SessionDetail() {
   const [songs, setSongs] = useState<Song[]>([]);
   const [loading, setLoading] = useState(true);
   const [refining, setRefining] = useState<string | null>(null);
+  const [exporting, setExporting] = useState(false);
 
   const refresh = useCallback(async () => {
     setLoading(true);
@@ -52,6 +55,30 @@ export default function SessionDetail() {
     }
   };
 
+  const exportSetlist = async () => {
+    if (!session) return;
+    setExporting(true);
+    try {
+      const safeName = (session.name || "setlist").replace(/[^a-z0-9-_]+/gi, "_");
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const cacheDir = (FileSystem as any).cacheDirectory as string | undefined;
+      const dest = `${cacheDir ?? ""}${safeName}.pdf`;
+      const url = api.setlistPdfUrl(session.id);
+      const { uri } = await FileSystem.downloadAsync(url, dest);
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, {
+          mimeType: "application/pdf",
+          dialogTitle: `Share ${session.name} setlist`,
+          UTI: "com.adobe.pdf",
+        });
+      }
+    } catch (e) {
+      console.warn("setlist export failed", e);
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
       <Stack.Screen options={{ headerShown: false }} />
@@ -66,7 +93,22 @@ export default function SessionDetail() {
         <Text style={styles.title} numberOfLines={1}>
           {session?.name ?? "Session"}
         </Text>
-        <View style={styles.iconBtn} />
+        <Pressable
+          testID="session-export-pdf"
+          onPress={exportSetlist}
+          style={styles.iconBtn}
+          disabled={exporting || !session || songs.length === 0}
+        >
+          {exporting ? (
+            <ActivityIndicator color={colors.amber} size="small" />
+          ) : (
+            <Feather
+              name="file-text"
+              size={18}
+              color={songs.length === 0 ? colors.textDim : colors.amber}
+            />
+          )}
+        </Pressable>
       </View>
 
       <ScrollView contentContainerStyle={styles.scroll}>
@@ -98,7 +140,12 @@ export default function SessionDetail() {
                 </View>
                 <View style={styles.keyBadge}>
                   <Text style={styles.keyBadgeText}>
-                    {song.key_guess ? `KEY · ${song.key_guess}` : `CLIPS · ${song.clip_count}`}
+                    {[
+                      song.key_guess ? `KEY ${song.key_guess}` : null,
+                      song.bpm ? `${song.bpm} BPM` : null,
+                    ]
+                      .filter(Boolean)
+                      .join("  ·  ") || `CLIPS · ${song.clip_count}`}
                   </Text>
                 </View>
               </View>
@@ -107,21 +154,37 @@ export default function SessionDetail() {
                 rawLyrics={song.raw_lyrics}
                 refinementLevel={song.refinement_level}
               />
-              <Pressable
-                testID={`session-refine-${song.id}`}
-                style={styles.refineBtn}
-                onPress={() => refine(song.id)}
-                disabled={refining === song.id}
-              >
-                {refining === song.id ? (
-                  <ActivityIndicator color={colors.amber} size="small" />
-                ) : (
-                  <Feather name="zap" size={14} color={colors.amber} />
-                )}
-                <Text style={styles.refineText}>
-                  {refining === song.id ? "Restructuring…" : "Re-structure"}
-                </Text>
-              </Pressable>
+              <ClipPlayer
+                clipUrls={song.clip_urls}
+                testIDPrefix={`session-clipplayer-${song.id}`}
+              />
+              <View style={styles.actionRow}>
+                <Pressable
+                  testID={`session-refine-${song.id}`}
+                  style={styles.refineBtn}
+                  onPress={() => refine(song.id)}
+                  disabled={refining === song.id}
+                >
+                  {refining === song.id ? (
+                    <ActivityIndicator color={colors.amber} size="small" />
+                  ) : (
+                    <Feather name="zap" size={14} color={colors.amber} />
+                  )}
+                  <Text style={styles.refineText}>
+                    {refining === song.id ? "Restructuring…" : "Re-structure"}
+                  </Text>
+                </Pressable>
+                <ShareChartButton
+                  songId={song.id}
+                  title={song.title || `Song ${idx + 1}`}
+                  artist={song.artist}
+                  keyGuess={song.key_guess}
+                  bpm={song.bpm}
+                  sections={song.chart}
+                  rawLyrics={song.raw_lyrics}
+                  refinementLevel={song.refinement_level}
+                />
+              </View>
             </View>
           ))
         )}

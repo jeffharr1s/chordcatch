@@ -259,7 +259,12 @@ export default function RecordScreen() {
                     </View>
                     <View style={styles.keyBadge}>
                       <Text style={styles.keyBadgeText}>
-                        {song.key_guess ? `KEY · ${song.key_guess}` : `CLIP · ${song.clip_count}`}
+                        {[
+                          song.key_guess ? `KEY ${song.key_guess}` : null,
+                          song.bpm ? `${song.bpm} BPM` : null,
+                        ]
+                          .filter(Boolean)
+                          .join("  ·  ") || `CLIP · ${song.clip_count}`}
                       </Text>
                     </View>
                   </View>
