@@ -1,0 +1,96 @@
+{
+  "theme": "Dark",
+  "archetype": "Archetype 5 (Luxury/Studio) & Archetype 2 (Performance Pro)",
+  "vibe": "Dark studio aesthetic. Analog warmth mixed with digital precision. Producer/musician's tool.",
+  "colors": {
+    "background_base": "#0A0A0A",
+    "background_surface": "#121212",
+    "background_elevated": "#1C1C1E",
+    "primary_accent": "#EF4444",
+    "secondary_accent": "#F59E0B",
+    "text_primary": "#FAFAFA",
+    "text_secondary": "#A1A1AA",
+    "border_subtle": "rgba(255, 255, 255, 0.1)",
+    "glassmorphism_bg": "rgba(28, 28, 30, 0.75)"
+  },
+  "typography": {
+    "headings_font": "Outfit",
+    "body_font": "Outfit",
+    "monospace_font": "JetBrains Mono",
+    "hierarchy": {
+      "h1": "text-4xl tracking-tighter font-black",
+      "h2": "text-2xl tracking-tight font-bold",
+      "h3": "text-xl font-semibold",
+      "body": "text-base leading-relaxed",
+      "chords": "text-amber-500 font-mono text-lg tracking-[0.1em]",
+      "lyrics": "text-gray-100 font-mono text-lg"
+    }
+  },
+  "spacing_and_layout": {
+    "philosophy": "Generous spacing. Tactile elements. Thumb-friendly zones.",
+    "container_padding": "p-6",
+    "element_gap": "gap-6",
+    "surface_radius": "rounded-2xl",
+    "button_radius": "rounded-full"
+  },
+  "components": {
+    "record_button": {
+      "shape": "massive circular",
+      "style": "bg-red-500 shadow-[0_0_30px_rgba(239,68,68,0.5)]",
+      "animation": "pulsing red ring when active"
+    },
+    "mode_toggle": {
+      "style": "glassmorphism pill with subtle inner border",
+      "active_state": "text-white bg-white/10"
+    },
+    "transcription_card": {
+      "style": "bg-elevated border border-white/10 rounded-2xl p-6",
+      "layout": "flex-col",
+      "typography": "monospace_font exclusively inside this container"
+    },
+    "waveform_visualizer": {
+      "style": "bars colored with neon accents (red/amber gradient)",
+      "animation": "height changes based on audio input"
+    },
+    "song_card": {
+      "style": "glassmorphism surface, backdrop-blur-xl, subtle border",
+      "layout": "flex-row with cover art placeholder on left, metadata on right"
+    }
+  },
+  "animations": {
+    "record_pulse": "Continuous scale and opacity breathing effect",
+    "page_transition": "Smooth fade and slide up",
+    "chord_appearance": "Fade in and slide up slightly"
+  },
+  "icons": {
+    "library": "@expo/vector-icons (Feather or Ionicons)",
+    "usage": "Use thick, filled variants for active states, outlined for inactive."
+  },
+  "image_urls": [
+    {
+      "category": "abstract_waveform_background",
+      "url": "https://images.unsplash.com/photo-1668749092870-9e3d91dca34f?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2NzB8MHwxfHNlYXJjaHwzfHxhYnN0cmFjdCUyMG5lb24lMjB3YXZlZm9ybSUyMG11c2ljfGVufDB8fHx8MTc4MjY4MjczNHww&ixlib=rb-4.1.0&q=85",
+      "description": "Abstract neon waveform background for atmospheric studio vibe"
+    },
+    {
+      "category": "studio_equipment_texture",
+      "url": "https://images.pexels.com/photos/12349173/pexels-photo-12349173.jpeg?auto=compress&cs=tinysrgb&dpr=2&h=650&w=940",
+      "description": "Close-up of DJ mixer in low light for background texture or album art placeholder"
+    }
+  ],
+  "data_testid_conventions": {
+    "record_button": "record-toggle-button",
+    "mode_selector": "recording-mode-selector",
+    "transcription_view": "live-transcription-view",
+    "song_card": "session-song-card-{index}",
+    "history_list": "session-history-list"
+  },
+  "instructions_to_main_agent": [
+    "This is a React Native Expo application. Adapt standard Tailwind classes using NativeWind or equivalent StyleSheet properties.",
+    "Use `.js` extensions for components as requested by the problem statement, NOT `.tsx`.",
+    "For the transcription view, use a monospace font. The alignment is critical: chord symbols must align vertically above the exact lyric syllable. Use React Native's `<Text>` component nesting or a grid approach to ensure the top line (chords) aligns properly with the bottom line (lyrics).",
+    "Ensure the Record button has a prominent pulsing animation using React Native `Animated` or `Reanimated` API.",
+    "For the dark studio vibe, avoid standard #000000. Use the provided charcoal/obsidian palette.",
+    "The waveform visualization can be mocked with animated bars if a real-time audio visualization library isn't immediately available."
+  ]
+}
