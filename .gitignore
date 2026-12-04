@@ -83,6 +83,12 @@ android-sdk/
 .env
 .env.*
 *.env
+!.env.example
+!backend/.env.example
+!frontend/.env.example
 credentials.json
 *.key
 .credentials
+
+# Generated user audio; never commit recordings.
+/backend/uploads/

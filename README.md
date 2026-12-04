@@ -1,1 +1,195 @@
-# Here are your Instructions
+# ChordCatch
+
+ChordCatch is a prototype for musicians who want to capture music and get a
+song chart with lyrics, chords, key, and tempo. It has an Expo/React Native
+client and a FastAPI backend.
+
+## Current status
+
+The mobile recording flow and session screens are implemented. The web version
+is currently a UI preview: the recording screen intentionally disables
+recording on web. There is no browser microphone selector, system-audio
+loopback, input/output selector, installable PWA, Windows desktop capture app,
+or production release build yet.
+See [PLAN.md](./PLAN.md) and [ROADMAP.md](./ROADMAP.md) before choosing the
+next feature.
+
+This is not yet a production-ready public service. The backend has no user
+authentication, requires a MongoDB connection, and can send audio or
+transcripts to configured external recognition/AI providers. Do not expose it
+publicly until access control, privacy/retention, and deployment security are
+addressed.
+
+## What exists today
+
+- **Identify mode:** records audio on a supported mobile device, asks ACRCloud
+  to identify recognized songs, and requests a transcript and chord chart.
+- **AI Listen mode:** requests a transcript and generated chart without
+  identifying the recording through ACRCloud.
+- **Music information:** estimates a key, current chord, and BPM. The UI shows
+  chart-derived progression, a scale/fretboard view, and session details.
+- **Sessions:** create, list, open, and delete recording sessions. Song detail
+  includes captured-clip playback, chart restructuring, chart-image sharing,
+  and setlist PDF export.
+
+These are best-effort estimates, not guaranteed transcription or music theory
+results. The app records rolling 10-second chunks on mobile and uploads them
+to the backend; it is not a continuous low-latency audio analyzer.
+
+## How audio works (and what does not work yet)
+
+The recording screen uses `expo-audio` microphone recording on iOS/Android.
+It does not let the user choose a microphone or speaker. A phone microphone
+captures sound in the room; it cannot directly capture audio playing inside
+another app. Headphones, distance, room acoustics, and operating-system
+echo/noise processing can make playback difficult for a microphone to hear.
+
+On web, the recording screen explicitly displays a “Use on your phone”
+message. It does not call `getUserMedia`, `getDisplayMedia`, or another browser
+capture API. Therefore the current web build cannot record a browser tab,
+microphone, or computer-wide audio.
+
+The intended desktop workflow is broader than tab capture: capture the audio
+being played through a selected Windows output device, regardless of which
+app produced it, and optionally capture the microphone at the same time.
+Windows provides system loopback capture for this kind of desktop workflow,
+but ChordCatch does not implement it yet. This requires a Windows desktop
+application or native capture component; neither the current Expo web preview
+nor an installed PWA can record all other computer apps. A browser tab-capture
+flow would only capture a user-selected tab and would not meet this goal.
+See the Windows audio-capture MVPs in [PLAN.md](./PLAN.md).
+
+The planned design keeps system and microphone audio as separate, synchronized
+original tracks. Mixing is optional; a mix/export must be a new derived asset
+and must never replace an original. The user will choose whether to play,
+export, or analyze an individual track or a mix. Dual-track capture and these
+controls are not implemented yet.
+
+## Repository layout
+
+```text
+backend/
+  server.py                 FastAPI API and audio-processing pipeline
+  requirements.txt          Python runtime dependencies
+  tests/                    Backend API tests
+  uploads/                  Local captured clips (ignored by Git)
+frontend/
+  app/                      Expo Router screens and routes
+  src/components/           Reusable UI
+  src/lib/                  API client and music-theory helpers
+  src/utils/storage/        Platform-specific local storage
+  package.json              Expo scripts and dependencies
+memory/PRD.md               Original product requirements
+PLAN.md                     Proposed next MVP choices and acceptance criteria
+ROADMAP.md                  Staged product direction
+```
+
+## Run the web UI preview
+
+Use Windows PowerShell:
+
+```powershell
+cd D:\dev\claude-code\chordcatch\frontend
+corepack yarn install
+Copy-Item .env.example .env
+```
+
+Set `EXPO_PUBLIC_BACKEND_URL` in `frontend/.env` to the backend base URL
+without `/api`. For a browser on the same computer, use
+`http://127.0.0.1:8001`. Then run:
+
+```powershell
+corepack yarn web
+```
+
+The web version currently previews the UI only; recording is disabled there.
+The home and session screens also require the backend to load or create
+sessions.
+
+## Run on a phone with Expo Go
+
+1. Make sure the backend is running and reachable from the phone.
+2. Set `EXPO_PUBLIC_BACKEND_URL` in `frontend/.env` to the computer's LAN IP,
+   for example `http://192.168.1.23:8001` (use your actual IP, not this
+   example and not `localhost`).
+3. Start Expo:
+
+   ```powershell
+   cd D:\dev\claude-code\chordcatch\frontend
+   corepack yarn start --tunnel
+   ```
+
+4. Open Expo Go and scan the QR code. Allow microphone access when prompted.
+
+The phone and computer must have network access to the backend. A local
+firewall may need to allow port 8001. Expo Go compatibility depends on its
+supported Expo SDK; a development build may be needed for native-module
+testing.
+
+## Run the backend locally
+
+The backend reads `backend/.env`. Copy `backend/.env.example` to `.env` and set
+at least `MONGO_URL` and `DB_NAME`; MongoDB must be available at that URL.
+Provider credentials are optional in the code, but transcription, song
+identification, and chart generation need their respective services and
+credentials.
+
+```powershell
+cd D:\dev\claude-code\chordcatch\backend
+Copy-Item .env.example .env
+python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m uvicorn server:app --reload --host 0.0.0.0 --port 8001
+```
+
+Do not commit either `.env` file. Keep provider secrets in the backend only;
+anything prefixed `EXPO_PUBLIC_` is included in the frontend bundle and is
+public. The backend currently permits all CORS origins, which must be
+restricted before public deployment.
+
+## API overview
+
+The API is mounted under `/api`:
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/` | Health check |
+| `POST` | `/api/sessions` | Create a session |
+| `GET` | `/api/sessions` | List sessions |
+| `GET` | `/api/sessions/{id}` | Get a session and its songs |
+| `DELETE` | `/api/sessions/{id}` | Delete a session and its stored clips |
+| `POST` | `/api/sessions/{id}/clip` | Upload and analyze an audio clip |
+| `GET` | `/api/songs/{id}` | Get a song |
+| `POST` | `/api/songs/{id}/refine` | Generate a refined chart |
+| `GET` | `/api/sessions/{id}/setlist.pdf` | Export a setlist PDF |
+
+## Tests and verification
+
+Frontend checks:
+
+```powershell
+cd D:\dev\claude-code\chordcatch\frontend
+corepack yarn lint
+npx tsc --noEmit
+```
+
+The music-theory helper tests can be run with Node 22:
+
+```powershell
+node --experimental-strip-types --experimental-default-type=module --test src/lib/music-theory.test.mjs
+```
+
+The existing backend tests use an external preview service by default and
+expect a Linux sample-audio path (`/tmp/audio/sample.mp3`). They are not yet a
+self-contained GitHub Actions test suite. Do not assume they are local or
+offline tests.
+
+## Before publishing to GitHub
+
+- Review `git status` and inspect the complete diff; retain only intended
+  changes.
+- Keep `.env`, keys, tokens, private data, and `backend/uploads/` out of Git.
+- Decide on a repository license before accepting outside contributions.
+- Do not publish a public backend until authentication, access control,
+  CORS, storage, privacy, and cost limits are addressed.

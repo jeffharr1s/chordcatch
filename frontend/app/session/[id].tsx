@@ -14,6 +14,7 @@ import * as FileSystem from "expo-file-system";
 import * as Sharing from "expo-sharing";
 
 import { ChordLyricView } from "@/src/components/ChordLyricView";
+import { ChordInsights } from "@/src/components/ChordInsights";
 import { ClipPlayer } from "@/src/components/ClipPlayer";
 import { ShareChartButton } from "@/src/components/ShareChartButton";
 import { api, colors, type Session, type Song } from "@/src/lib/api";
@@ -149,6 +150,12 @@ export default function SessionDetail() {
                   </Text>
                 </View>
               </View>
+              <ChordInsights
+                keyGuess={song.key_guess}
+                currentChord={song.current_chord}
+                bpm={song.bpm}
+                chart={song.chart}
+              />
               <ChordLyricView
                 sections={song.chart}
                 rawLyrics={song.raw_lyrics}

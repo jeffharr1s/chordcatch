@@ -15,6 +15,7 @@ export type Song = {
   raw_lyrics: string;
   chart: ChordSection[];
   key_guess: string | null;
+  current_chord: string | null;
   bpm: number | null;
   refinement_level: number;
   clip_count: number;
@@ -69,6 +70,7 @@ export const api = {
     sessionId: string,
     fileUri: string,
     mode: "identify" | "listen",
+    newSong = false,
   ): Promise<ClipResult> {
     const form = new FormData();
     const name = `clip-${Date.now()}.m4a`;
@@ -80,6 +82,7 @@ export const api = {
       type: "audio/m4a",
     } as any);
     form.append("mode", mode);
+    form.append("new_song", newSong ? "true" : "false");
     const res = await fetch(`${BASE}/api/sessions/${sessionId}/clip`, {
       method: "POST",
       body: form,
