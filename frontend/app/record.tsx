@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Platform,
   Pressable,
   ScrollView,
@@ -21,13 +20,14 @@ import {
 } from "expo-audio";
 
 import { ChordLyricView } from "@/src/components/ChordLyricView";
-import { RecordButton } from "@/src/components/RecordButton";
+import { ChordInsights } from "@/src/components/ChordInsights";
+import { TopRecordButton } from "@/src/components/TopRecordButton";
 import { Waveform } from "@/src/components/Waveform";
 import { api, colors, type Song } from "@/src/lib/api";
 
 // Length of each rolling audio chunk (ms). Short enough for fast feedback,
 // long enough for Whisper / ACRCloud to have a chance.
-const CHUNK_MS = 15000;
+const CHUNK_MS = 10000;
 
 type RecordMode = "identify" | "listen";
 
@@ -52,9 +52,12 @@ export default function RecordScreen() {
   const [elapsed, setElapsed] = useState(0);
   const [uploading, setUploading] = useState(false);
   const [unsupported, setUnsupported] = useState(false);
+  const [newSongArmed, setNewSongArmed] = useState(false);
 
   // refs so async callbacks see latest values
   const recordingRef = useRef(false);
+  const forceNewSongRef = useRef(false);
+  const scrollRef = useRef<ScrollView>(null);
   const songsRef = useRef<Song[]>([]);
   songsRef.current = songs;
 
@@ -92,12 +95,17 @@ export default function RecordScreen() {
     return () => clearInterval(t);
   }, [recording]);
 
+  // Clear the "new song" arming once a new song actually registers.
+  useEffect(() => {
+    setNewSongArmed(false);
+  }, [songs.length]);
+
   // Upload a finished clip URI and update songs list
   const uploadAndUpdate = useCallback(
-    async (uri: string) => {
+    async (uri: string, forceNewSong = false) => {
       setUploading(true);
       try {
-        const res = await api.uploadClip(sessionId, uri, mode);
+        const res = await api.uploadClip(sessionId, uri, mode, forceNewSong);
         setSongs((prev) => {
           const idx = prev.findIndex((s) => s.id === res.song.id);
           if (idx === -1) return [...prev, res.song];
@@ -119,23 +127,23 @@ export default function RecordScreen() {
     [sessionId, mode],
   );
 
+  const startNew = useCallback(async () => {
+    try {
+      await recorder.prepareToRecordAsync();
+      recorder.record();
+    } catch (e) {
+      console.warn("prepare/record failed", e);
+      recordingRef.current = false;
+      setRecording(false);
+    }
+  }, [recorder]);
+
   // Rolling chunk loop: while recording, every CHUNK_MS we stop, upload, restart.
   const startChunkLoop = useCallback(async () => {
     recordingRef.current = true;
     setRecording(true);
     setElapsed(0);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-
-    const startNew = async () => {
-      try {
-        await recorder.prepareToRecordAsync();
-        recorder.record();
-      } catch (e) {
-        console.warn("prepare/record failed", e);
-        recordingRef.current = false;
-        setRecording(false);
-      }
-    };
 
     await startNew();
 
@@ -145,14 +153,16 @@ export default function RecordScreen() {
       try {
         await recorder.stop();
         const uri = recorder.uri;
-        if (uri) uploadAndUpdate(uri).catch(() => {});
+        const forceNew = forceNewSongRef.current;
+        forceNewSongRef.current = false;
+        if (uri) uploadAndUpdate(uri, forceNew).catch(() => {});
       } catch (e) {
         console.warn("rotate stop failed", e);
       }
       if (!recordingRef.current) break;
       await startNew();
     }
-  }, [recorder, uploadAndUpdate]);
+  }, [startNew, uploadAndUpdate]);
 
   const handleStart = async () => {
     if (recordingRef.current) {
@@ -162,7 +172,9 @@ export default function RecordScreen() {
       try {
         await recorder.stop();
         const uri = recorder.uri;
-        if (uri) await uploadAndUpdate(uri);
+        const forceNew = forceNewSongRef.current;
+        forceNewSongRef.current = false;
+        if (uri) await uploadAndUpdate(uri, forceNew);
       } catch (e) {
         console.warn("stop failed", e);
       }
@@ -171,6 +183,14 @@ export default function RecordScreen() {
     }
     if (permError) return;
     startChunkLoop();
+  };
+
+  // Mark a song boundary: the next uploaded chunk starts a fresh song.
+  const handleNewSong = () => {
+    if (!recordingRef.current) return;
+    forceNewSongRef.current = true;
+    setNewSongArmed(true);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
   };
 
   const currentSong = songs[songs.length - 1];
@@ -199,10 +219,32 @@ export default function RecordScreen() {
           </Text>
           <Text style={styles.elapsed}>{fmtTime(elapsed)}</Text>
         </View>
-        <View style={styles.iconBtn}>
-          {uploading ? <ActivityIndicator color={colors.amber} /> : <View />}
-        </View>
+        <TopRecordButton
+          recording={recording}
+          busy={uploading}
+          onPress={handleStart}
+          disabled={!!permError}
+        />
       </View>
+
+      {!unsupported && recording ? (
+        <View style={styles.topControls}>
+          <Pressable
+            testID="new-song-button"
+            onPress={handleNewSong}
+            style={[styles.newSongBtn, newSongArmed && styles.newSongBtnArmed]}
+          >
+            <Feather
+              name={newSongArmed ? "check" : "skip-forward"}
+              size={14}
+              color={colors.amber}
+            />
+            <Text style={styles.newSongText}>
+              {newSongArmed ? "MARKED" : "NEW SONG"}
+            </Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {unsupported ? (
         <View style={styles.unsupported}>
@@ -220,9 +262,17 @@ export default function RecordScreen() {
           </View>
 
           <ScrollView
+            ref={scrollRef}
             style={styles.scroll}
             contentContainerStyle={styles.scrollContent}
             showsVerticalScrollIndicator={false}
+            onContentSizeChange={() => {
+              // Follow along with the song: keep the newest chart lines in view
+              // while recording. After you stop, you can scroll freely.
+              if (recordingRef.current) {
+                scrollRef.current?.scrollToEnd({ animated: true });
+              }
+            }}
           >
             {songs.length === 0 ? (
               <View style={styles.placeholder}>
@@ -233,7 +283,7 @@ export default function RecordScreen() {
                 </Text>
                 <Text style={styles.placeholderSub}>
                   {recording
-                    ? "First chord chart will appear in about 15 seconds."
+                    ? "First chord chart will appear in about 10 seconds."
                     : "Chords & lyrics will appear here and structure themselves as more is heard."}
                 </Text>
               </View>
@@ -269,6 +319,13 @@ export default function RecordScreen() {
                     </View>
                   </View>
 
+                  <ChordInsights
+                    keyGuess={song.key_guess}
+                    currentChord={song.current_chord}
+                    bpm={song.bpm}
+                    chart={song.chart}
+                  />
+
                   <ChordLyricView
                     sections={song.chart}
                     rawLyrics={song.raw_lyrics}
@@ -300,26 +357,14 @@ export default function RecordScreen() {
                 </View>
               ))
             )}
-            <View style={{ height: 200 }} />
+            <View style={{ height: 32 }} />
           </ScrollView>
 
-          <View style={styles.footer}>
-            {permError ? (
+          {permError ? (
+            <View style={styles.permBanner}>
               <Text style={styles.permError}>{permError}</Text>
-            ) : null}
-            <RecordButton
-              recording={recording}
-              onPress={handleStart}
-              disabled={!!permError}
-              label={
-                recording
-                  ? `RECORDING · ${songs.length} ${songs.length === 1 ? "song" : "songs"}`
-                  : songs.length > 0
-                    ? "TAP TO STOP"
-                    : "TAP TO RECORD"
-              }
-            />
-          </View>
+            </View>
+          ) : null}
         </>
       )}
     </SafeAreaView>
@@ -431,12 +476,41 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     letterSpacing: 0.5,
   },
-  footer: {
+  permBanner: {
     position: "absolute",
     bottom: 24,
-    left: 0,
-    right: 0,
+    left: 16,
+    right: 16,
     alignItems: "center",
+  },
+  topControls: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-end",
+    paddingHorizontal: 16,
+    paddingTop: 2,
+    paddingBottom: 6,
+  },
+  newSongBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    borderRadius: 999,
+    backgroundColor: "rgba(245,158,11,0.10)",
+    borderWidth: 1,
+    borderColor: "rgba(245,158,11,0.35)",
+  },
+  newSongBtnArmed: {
+    backgroundColor: "rgba(245,158,11,0.22)",
+    borderColor: colors.amber,
+  },
+  newSongText: {
+    color: colors.amber,
+    fontSize: 12,
+    fontWeight: "800",
+    letterSpacing: 1.5,
   },
   permError: {
     color: colors.accent,

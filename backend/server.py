@@ -37,8 +37,8 @@ from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel
 from starlette.middleware.cors import CORSMiddleware
 
-from emergentintegrations.llm.chat import LlmChat, UserMessage
-from emergentintegrations.llm.openai.speech_to_text import OpenAISpeechToText
+from openai import AsyncOpenAI
+from anthropic import AsyncAnthropic
 
 # Heavy local deps — imported lazily inside helper functions to keep cold start fast.
 # librosa  -> BPM detection
@@ -63,7 +63,8 @@ DB_NAME = os.environ["DB_NAME"]
 ACR_HOST = os.environ.get("ACRCLOUD_HOST", "")
 ACR_KEY = os.environ.get("ACRCLOUD_ACCESS_KEY", "")
 ACR_SECRET = os.environ.get("ACRCLOUD_ACCESS_SECRET", "")
-EMERGENT_LLM_KEY = os.environ.get("EMERGENT_LLM_KEY", "")
+OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 
 client = AsyncIOMotorClient(MONGO_URL)
 db = client[DB_NAME]
@@ -105,6 +106,7 @@ class SongOut(BaseModel):
     raw_lyrics: str = ""
     chart: List[ChordSection] = []
     key_guess: Optional[str] = None
+    current_chord: Optional[str] = None
     bpm: Optional[int] = None
     refinement_level: int = 0
     clip_count: int = 0
@@ -140,6 +142,7 @@ def public_song(doc: Dict[str, Any]) -> SongOut:
         raw_lyrics=doc.get("raw_lyrics", ""),
         chart=doc.get("chart", []),
         key_guess=doc.get("key_guess"),
+        current_chord=doc.get("current_chord"),
         bpm=doc.get("bpm"),
         refinement_level=doc.get("refinement_level", 0),
         clip_count=doc.get("clip_count", 0),
@@ -213,16 +216,15 @@ def acrcloud_identify(file_path: str) -> Optional[Dict[str, Any]]:
 
 # ---------- Whisper ----------
 async def whisper_transcribe(file_path: str) -> str:
-    if not EMERGENT_LLM_KEY:
+    if not OPENAI_API_KEY:
         return ""
     try:
-        stt = OpenAISpeechToText(api_key=EMERGENT_LLM_KEY)
+        oai = AsyncOpenAI(api_key=OPENAI_API_KEY)
         with open(file_path, "rb") as fh:
-            result = await stt.transcribe(file=fh, model="whisper-1", response_format="json")
-        if isinstance(result, dict):
-            return (result.get("text") or "").strip()
-        text = getattr(result, "text", None)
-        return (text or "").strip()
+            result = await oai.audio.transcriptions.create(
+                file=fh, model="whisper-1", response_format="json"
+            )
+        return (getattr(result, "text", None) or "").strip()
     except Exception as e:  # noqa: BLE001
         logger.warning("Whisper transcription failed: %s", e)
         return ""
@@ -253,6 +255,66 @@ def detect_bpm(file_path: str) -> Optional[int]:
     except Exception as e:  # noqa: BLE001
         logger.warning("BPM detection failed: %r", e)
         return None
+
+
+# ---------- Harmony: key + current chord (librosa chroma) ----------
+# Tonal weight profiles for a major and a (natural) minor key, tonic-first.
+# Key uses Krumhansl-Schmuckler over the whole clip (stable). The "current"
+# chord matches the chroma of the clip's TAIL to the nearest triad, so it
+# tracks the progression and changes faster than the overall key. Both read
+# from the AUDIO (harmony-weighted), unlike the LLM's lyric-only guess.
+_MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
+_MINOR_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
+_PITCHES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+
+
+def analyze_harmony(file_path: str) -> "tuple[Optional[str], Optional[str]]":
+    """Return (overall_key, current_chord) from audio, e.g. ('Am', 'C'). Either may be None."""
+    try:
+        import librosa  # heavy; imported lazily
+        import numpy as np
+
+        y, sr = librosa.load(file_path, sr=22050, mono=True, duration=30.0)
+        if y.size == 0:
+            return None, None
+        chroma = librosa.feature.chroma_cqt(y=y, sr=sr)
+        if chroma.size == 0:
+            return None, None
+        full_mean = chroma.mean(axis=1)
+        if not np.any(full_mean):
+            return None, None
+        # Tail (~last 3s) for the "current" chord; ~43 frames/sec at default hop.
+        tail = chroma[:, -130:].mean(axis=1) if chroma.shape[1] > 130 else full_mean
+
+        def _corr(a: "np.ndarray", b: "np.ndarray") -> float:
+            a = a - a.mean()
+            b = b - b.mean()
+            denom = float(np.sqrt((a * a).sum() * (b * b).sum()))
+            return float((a * b).sum() / denom) if denom else 0.0
+
+        # Overall key (Krumhansl-Schmuckler).
+        best_k, key_label = -2.0, None
+        for i in range(12):
+            for prof, suf in ((_MAJOR_PROFILE, ""), (_MINOR_PROFILE, "m")):
+                s = _corr(full_mean, np.roll(prof, i))
+                if s > best_k:
+                    best_k, key_label = s, _PITCHES[i] + suf
+
+        # Current chord (nearest major/minor triad to the tail).
+        best_c, chord_label = -2.0, None
+        for i in range(12):
+            for intervals, suf in (((0, 4, 7), ""), ((0, 3, 7), "m")):
+                tmpl = np.zeros(12)
+                for iv in intervals:
+                    tmpl[(i + iv) % 12] = 1.0
+                s = _corr(tail, tmpl)
+                if s > best_c:
+                    best_c, chord_label = s, _PITCHES[i] + suf
+
+        return key_label, chord_label
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Harmony analysis failed: %r", e)
+        return None, None
 
 
 # ---------- Claude chord chart ----------
@@ -307,7 +369,7 @@ async def generate_chord_chart(
     artist: Optional[str],
     refinement_level: int,
 ) -> Dict[str, Any]:
-    if not EMERGENT_LLM_KEY:
+    if not ANTHROPIC_API_KEY:
         return {"key": None, "sections": []}
 
     if refinement_level >= 2:
@@ -335,18 +397,21 @@ async def generate_chord_chart(
         "Respond with the JSON chart only."
     )
 
+    # Live passes use fast Haiku for low latency; the final "refine" pass uses
+    # the higher-quality Sonnet. This roughly halves the wait while recording.
+    fast = refinement_level < 2
+    model = "claude-haiku-4-5-20251001" if fast else "claude-sonnet-4-6"
+    max_tokens = 1200 if fast else 2000
+
     try:
-        chat = (
-            LlmChat(
-                api_key=EMERGENT_LLM_KEY,
-                session_id=f"chart-{uuid.uuid4()}",
-                system_message=CHART_SYSTEM,
-            )
-            .with_model("anthropic", "claude-sonnet-4-5-20250929")
-            .with_params(max_tokens=2000)
+        ant = AsyncAnthropic(api_key=ANTHROPIC_API_KEY)
+        message = await ant.messages.create(
+            model=model,
+            max_tokens=max_tokens,
+            system=CHART_SYSTEM,
+            messages=[{"role": "user", "content": user_prompt}],
         )
-        msg = UserMessage(text=user_prompt)
-        raw = await chat.send_message(msg)
+        raw = message.content[0].text if message.content else ""
     except Exception as e:  # noqa: BLE001
         logger.warning("Claude chord generation failed: %s", e)
         return {"key": None, "sections": []}
@@ -446,6 +511,7 @@ async def upload_clip(
     session_id: str,
     audio: UploadFile = File(...),
     mode: str = Form("identify"),
+    new_song: str = Form("false"),
 ):
     session = await db.sessions.find_one({"id": session_id}, {"_id": 0})
     if not session:
@@ -463,87 +529,117 @@ async def upload_clip(
         tmp.write(content)
         tmp_path = tmp.name
 
+    # Always run cheap operations for real-time chord/key/BPM updates
+    clip_bpm = detect_bpm(tmp_path)
+    clip_key, clip_chord = analyze_harmony(tmp_path)
+
+    # Expensive AI (Whisper + Claude chart generation) runs only on a subset of chunks
+    transcript = ""
+    acr_meta: Optional[Dict[str, Any]] = None
+    run_expensive_ai = False
+
+    last_song = await db.songs.find_one(
+        {"session_id": session_id}, {"_id": 0}, sort=[("order", -1)]
+    )
+
+    # Manual "New Song" marker from the app forces a fresh song boundary.
+    force_new = str(new_song).strip().lower() in ("1", "true", "yes")
+
+    new_song_started = False
+    if last_song is None or force_new:
+        new_song_started = True
+    else:
+        # Defer acr_cloud_identify until we know if this chunk runs expensive AI
+        pass
+
+    if new_song_started:
+        order = (last_song.get("order", -1) + 1) if last_song else 0
+        next_clip_count = 1
+        song_doc: Dict[str, Any] = {
+            "id": str(uuid.uuid4()),
+            "session_id": session_id,
+            "order": order,
+            "title": None,
+            "artist": None,
+            "album": None,
+            "identified": False,
+            "raw_lyrics": "",
+            "chart": [],
+            "key_guess": None,
+            "audio_key": clip_key,
+            "current_chord": clip_chord,
+            "bpm": clip_bpm,
+            "refinement_level": 0,
+            "clip_count": next_clip_count,
+            "clips": [clip_filename],
+            "created_at": now_iso(),
+            "updated_at": now_iso(),
+        }
+        # Always run expensive AI on first clip of a new song
+        run_expensive_ai = True
+    else:
+        song_doc = dict(last_song)  # type: ignore[arg-type]
+        next_clip_count = song_doc.get("clip_count", 0) + 1
+        song_doc["clip_count"] = next_clip_count
+        song_doc["clips"] = list(song_doc.get("clips") or []) + [clip_filename]
+
+        # Run expensive AI every 3rd chunk (on clip counts 3, 6, 9, ...)
+        # This keeps transcript and chart updated without the cost of running on every chunk
+        run_expensive_ai = next_clip_count % 3 == 0
+
+        # Update cheap realtime metrics on every chunk
+        if clip_bpm:
+            existing = song_doc.get("bpm")
+            song_doc["bpm"] = (
+                clip_bpm if not existing else int(round((existing + clip_bpm) / 2))
+            )
+        if clip_key:
+            song_doc["audio_key"] = clip_key
+        if clip_chord:
+            song_doc["current_chord"] = clip_chord
+
+    # Now that we know which song this clip belongs to, write it to disk
+    song_dir = UPLOAD_DIR / song_doc["id"]
+    song_dir.mkdir(parents=True, exist_ok=True)
+    with open(song_dir / clip_filename, "wb") as out_fh:
+        out_fh.write(content)
+
+    # Run expensive AI operations conditionally. The temp file must survive
+    # until here — Whisper and ACRCloud read it from disk.
     try:
-        transcript = await whisper_transcribe(tmp_path)
-        clip_bpm = detect_bpm(tmp_path)
-        acr_meta: Optional[Dict[str, Any]] = None
-        if mode == "identify":
-            acr_meta = acrcloud_identify(tmp_path)
+        if run_expensive_ai:
+            transcript = await whisper_transcribe(tmp_path)
+            if new_song_started:
+                song_doc["raw_lyrics"] = transcript
+            else:
+                merged = (song_doc.get("raw_lyrics", "") + " " + transcript).strip()
+                song_doc["raw_lyrics"] = re.sub(r"\s+", " ", merged)
+
+            if mode == "identify":
+                acr_meta = acrcloud_identify(tmp_path)
+                if acr_meta and acr_meta.get("title"):
+                    if not song_doc.get("identified"):
+                        song_doc["title"] = acr_meta.get("title")
+                        song_doc["artist"] = acr_meta.get("artist")
+                        song_doc["album"] = acr_meta.get("album")
+                        song_doc["identified"] = True
+
+            refinement_level = 1 if song_doc.get("identified") else 0
+            chart_payload = await generate_chord_chart(
+                lyrics=song_doc.get("raw_lyrics", ""),
+                title=song_doc.get("title"),
+                artist=song_doc.get("artist"),
+                refinement_level=refinement_level,
+            )
+            song_doc["chart"] = chart_payload.get("sections", [])
+            song_doc["key_guess"] = song_doc.get("audio_key") or chart_payload.get("key")
+            song_doc["refinement_level"] = refinement_level
     finally:
         try:
             os.unlink(tmp_path)
         except OSError:
             pass
 
-    last_song = await db.songs.find_one(
-        {"session_id": session_id}, {"_id": 0}, sort=[("order", -1)]
-    )
-
-    new_song_started = False
-    if last_song is None:
-        new_song_started = True
-    else:
-        if acr_meta and acr_meta.get("title"):
-            last_title = (last_song.get("title") or "").strip().lower()
-            new_title = (acr_meta["title"] or "").strip().lower()
-            if last_title and new_title and last_title != new_title:
-                new_song_started = True
-
-    if new_song_started:
-        order = (last_song.get("order", -1) + 1) if last_song else 0
-        song_doc: Dict[str, Any] = {
-            "id": str(uuid.uuid4()),
-            "session_id": session_id,
-            "order": order,
-            "title": (acr_meta or {}).get("title"),
-            "artist": (acr_meta or {}).get("artist"),
-            "album": (acr_meta or {}).get("album"),
-            "identified": bool(acr_meta and acr_meta.get("title")),
-            "raw_lyrics": transcript,
-            "chart": [],
-            "key_guess": None,
-            "bpm": clip_bpm,
-            "refinement_level": 0,
-            "clip_count": 1,
-            "clips": [clip_filename],
-            "created_at": now_iso(),
-            "updated_at": now_iso(),
-        }
-    else:
-        song_doc = dict(last_song)  # type: ignore[arg-type]
-        merged = (song_doc.get("raw_lyrics", "") + " " + transcript).strip()
-        song_doc["raw_lyrics"] = re.sub(r"\s+", " ", merged)
-        song_doc["clip_count"] = song_doc.get("clip_count", 0) + 1
-        song_doc["clips"] = list(song_doc.get("clips") or []) + [clip_filename]
-        if clip_bpm:
-            existing = song_doc.get("bpm")
-            # Running average for a more stable reading across clips.
-            song_doc["bpm"] = (
-                clip_bpm if not existing else int(round((existing + clip_bpm) / 2))
-            )
-        if acr_meta and acr_meta.get("title") and not song_doc.get("identified"):
-            song_doc["title"] = acr_meta.get("title")
-            song_doc["artist"] = acr_meta.get("artist")
-            song_doc["album"] = acr_meta.get("album")
-            song_doc["identified"] = True
-
-    # Now that we know which song this clip belongs to, write it under that
-    # song's directory.
-    song_dir = UPLOAD_DIR / song_doc["id"]
-    song_dir.mkdir(parents=True, exist_ok=True)
-    with open(song_dir / clip_filename, "wb") as out_fh:
-        out_fh.write(content)
-
-    refinement_level = 1 if song_doc.get("identified") else 0
-    chart_payload = await generate_chord_chart(
-        lyrics=song_doc.get("raw_lyrics", ""),
-        title=song_doc.get("title"),
-        artist=song_doc.get("artist"),
-        refinement_level=refinement_level,
-    )
-    song_doc["chart"] = chart_payload.get("sections", [])
-    song_doc["key_guess"] = chart_payload.get("key")
-    song_doc["refinement_level"] = refinement_level
     song_doc["updated_at"] = now_iso()
 
     await db.songs.update_one(
@@ -574,7 +670,7 @@ async def refine_song(song_id: str):
         refinement_level=new_level,
     )
     song["chart"] = chart_payload.get("sections", [])
-    song["key_guess"] = chart_payload.get("key")
+    song["key_guess"] = song.get("audio_key") or chart_payload.get("key")
     song["refinement_level"] = new_level
     song["updated_at"] = now_iso()
     await db.songs.update_one({"id": song_id}, {"$set": {k: v for k, v in song.items() if k != "_id"}})
