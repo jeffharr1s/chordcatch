@@ -63,7 +63,7 @@ export function RecordButton({ recording, onPress, disabled, label }: Props) {
         {recording ? (
           <View style={styles.stopIcon} />
         ) : (
-          <Feather name="mic" size={56} color="#FFFFFF" />
+          <Feather name="mic" size={34} color="#FFFFFF" />
         )}
       </Pressable>
       {label ? (
@@ -79,35 +79,35 @@ const styles = StyleSheet.create({
   wrap: { alignItems: "center", justifyContent: "center" },
   pulseRing: {
     position: "absolute",
-    width: 200,
-    height: 200,
-    borderRadius: 100,
+    width: 124,
+    height: 124,
+    borderRadius: 62,
     backgroundColor: colors.accent,
   },
   button: {
-    width: 160,
-    height: 160,
-    borderRadius: 80,
+    width: 92,
+    height: 92,
+    borderRadius: 46,
     backgroundColor: colors.accent,
     alignItems: "center",
     justifyContent: "center",
     shadowColor: colors.accent,
     shadowOpacity: 0.55,
-    shadowRadius: 30,
+    shadowRadius: 20,
     shadowOffset: { width: 0, height: 0 },
-    elevation: 14,
+    elevation: 12,
   },
   buttonActive: { backgroundColor: "#DC2626" },
   stopIcon: {
-    width: 56,
-    height: 56,
-    borderRadius: 8,
+    width: 30,
+    height: 30,
+    borderRadius: 6,
     backgroundColor: "#FFFFFF",
   },
   label: {
-    marginTop: 24,
+    marginTop: 10,
     color: colors.textDim,
-    fontSize: 13,
+    fontSize: 11,
     letterSpacing: 2,
     textTransform: "uppercase",
   },
