@@ -185,6 +185,13 @@ expect a Linux sample-audio path (`/tmp/audio/sample.mp3`). They are not yet a
 self-contained GitHub Actions test suite. Do not assume they are local or
 offline tests.
 
+## Dependency updates
+
+Dependabot checks frontend npm and backend Python dependencies weekly and
+opens update pull requests. Updates are not auto-merged: review compatibility
+and run the relevant checks, especially when updating coordinated frameworks
+such as Expo/React Native or FastAPI/Starlette.
+
 ## Before publishing to GitHub
 
 - Review `git status` and inspect the complete diff; retain only intended
