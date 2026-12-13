@@ -25,7 +25,8 @@ corepack yarn start --lan
 
 The current web route is a UI preview; recording is disabled on web. Read the
 root [README](../README.md) for backend setup, audio limitations, environment
-configuration, and test commands.
+configuration, upload recovery limitations, storage retention, and test
+commands. The updated backend is required for safe mobile uploads.
 
 **Do not run `npm run reset-project` for normal setup.** That script moves the
 existing app screens into `app-example` and replaces `app/` with a blank
