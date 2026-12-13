@@ -13,4 +13,5 @@ test("clears the boundary after a successful upload", () => {
 
 test("does not overwrite a newer boundary mark", () => {
   assert.equal(resolveSongBoundaryUpload(2, 1, false), null);
+  assert.equal(resolveSongBoundaryUpload(2, 1, true), null);
 });
