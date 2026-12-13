@@ -116,10 +116,11 @@ sessions.
 
    ```powershell
    cd D:\dev\claude-code\chordcatch\frontend
-   corepack yarn start --tunnel
+   corepack yarn start --lan
    ```
 
-4. Open Expo Go and scan the QR code. Allow microphone access when prompted.
+4. Keep the phone and computer on the same local network, open Expo Go, and
+   scan the QR code. Allow microphone access when prompted.
 
 The phone and computer must have network access to the backend. A local
 firewall may need to allow port 8001. Expo Go compatibility depends on its

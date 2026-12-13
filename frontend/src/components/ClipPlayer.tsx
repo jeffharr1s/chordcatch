@@ -25,7 +25,9 @@ export function ClipPlayer({ clipUrls, testIDPrefix = "clip-player" }: Props) {
   const player = useAudioPlayer(fullUrl);
   const status = useAudioPlayerStatus(player);
   const indexRef = useRef(index);
-  indexRef.current = index;
+  useEffect(() => {
+    indexRef.current = index;
+  }, [index]);
 
   // When a clip finishes, advance to the next one (if any).
   useEffect(() => {

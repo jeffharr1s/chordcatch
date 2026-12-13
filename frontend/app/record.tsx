@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   Text,
+  type ScrollViewInstance,
   View,
 } from "react-native";
 import { useLocalSearchParams, useRouter, Stack } from "expo-router";
@@ -24,6 +25,7 @@ import { ChordInsights } from "@/src/components/ChordInsights";
 import { TopRecordButton } from "@/src/components/TopRecordButton";
 import { Waveform } from "@/src/components/Waveform";
 import { api, colors, type Song } from "@/src/lib/api";
+import { resolveSongBoundaryUpload } from "@/src/lib/song-boundary";
 
 // Length of each rolling audio chunk (ms). Short enough for fast feedback,
 // long enough for Whisper / ACRCloud to have a chance.
@@ -51,22 +53,23 @@ export default function RecordScreen() {
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [uploading, setUploading] = useState(false);
-  const [unsupported, setUnsupported] = useState(false);
+  const unsupported = Platform.OS === "web";
   const [newSongArmed, setNewSongArmed] = useState(false);
 
   // refs so async callbacks see latest values
   const recordingRef = useRef(false);
   const forceNewSongRef = useRef(false);
-  const scrollRef = useRef<ScrollView>(null);
+  const songBoundaryVersionRef = useRef(0);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   const songsRef = useRef<Song[]>([]);
-  songsRef.current = songs;
+
+  useEffect(() => {
+    songsRef.current = songs;
+  }, [songs]);
 
   // Setup permissions / audio mode
   useEffect(() => {
-    if (Platform.OS === "web") {
-      setUnsupported(true);
-      return;
-    }
+    if (unsupported) return;
     (async () => {
       try {
         const perm = await requestRecordingPermissionsAsync();
@@ -86,7 +89,7 @@ export default function RecordScreen() {
         console.warn("audio mode error", e);
       }
     })();
-  }, []);
+  }, [unsupported]);
 
   // Elapsed timer
   useEffect(() => {
@@ -95,17 +98,27 @@ export default function RecordScreen() {
     return () => clearInterval(t);
   }, [recording]);
 
-  // Clear the "new song" arming once a new song actually registers.
-  useEffect(() => {
-    setNewSongArmed(false);
-  }, [songs.length]);
+  const settleSongBoundary = useCallback(
+    (version: number, succeeded: boolean) => {
+      const armed = resolveSongBoundaryUpload(
+        songBoundaryVersionRef.current,
+        version,
+        succeeded,
+      );
+      if (armed === null) return;
+      forceNewSongRef.current = armed;
+      setNewSongArmed(armed);
+    },
+    [],
+  );
 
   // Upload a finished clip URI and update songs list
   const uploadAndUpdate = useCallback(
-    async (uri: string, forceNewSong = false) => {
+    async (uri: string, forceNewSong = false, boundaryVersion = 0) => {
       setUploading(true);
       try {
         const res = await api.uploadClip(sessionId, uri, mode, forceNewSong);
+        if (forceNewSong) settleSongBoundary(boundaryVersion, true);
         setSongs((prev) => {
           const idx = prev.findIndex((s) => s.id === res.song.id);
           if (idx === -1) return [...prev, res.song];
@@ -119,12 +132,13 @@ export default function RecordScreen() {
           );
         }
       } catch (e) {
+        if (forceNewSong) settleSongBoundary(boundaryVersion, false);
         console.warn("upload failed", e);
       } finally {
         setUploading(false);
       }
     },
-    [sessionId, mode],
+    [sessionId, mode, settleSongBoundary],
   );
 
   const startNew = useCallback(async () => {
@@ -154,15 +168,18 @@ export default function RecordScreen() {
         await recorder.stop();
         const uri = recorder.uri;
         const forceNew = forceNewSongRef.current;
+        if (forceNew) songBoundaryVersionRef.current += 1;
+        const boundaryVersion = songBoundaryVersionRef.current;
         forceNewSongRef.current = false;
-        if (uri) uploadAndUpdate(uri, forceNew).catch(() => {});
+        if (uri) uploadAndUpdate(uri, forceNew, boundaryVersion).catch(() => {});
+        else if (forceNew) settleSongBoundary(boundaryVersion, false);
       } catch (e) {
         console.warn("rotate stop failed", e);
       }
       if (!recordingRef.current) break;
       await startNew();
     }
-  }, [startNew, uploadAndUpdate]);
+  }, [recorder, startNew, uploadAndUpdate, settleSongBoundary]);
 
   const handleStart = async () => {
     if (recordingRef.current) {
@@ -173,8 +190,11 @@ export default function RecordScreen() {
         await recorder.stop();
         const uri = recorder.uri;
         const forceNew = forceNewSongRef.current;
+        if (forceNew) songBoundaryVersionRef.current += 1;
+        const boundaryVersion = songBoundaryVersionRef.current;
         forceNewSongRef.current = false;
-        if (uri) await uploadAndUpdate(uri, forceNew);
+        if (uri) await uploadAndUpdate(uri, forceNew, boundaryVersion);
+        else if (forceNew) settleSongBoundary(boundaryVersion, false);
       } catch (e) {
         console.warn("stop failed", e);
       }
@@ -189,6 +209,7 @@ export default function RecordScreen() {
   const handleNewSong = () => {
     if (!recordingRef.current) return;
     forceNewSongRef.current = true;
+    songBoundaryVersionRef.current += 1;
     setNewSongArmed(true);
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
   };
