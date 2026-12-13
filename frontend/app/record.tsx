@@ -167,7 +167,7 @@ export default function RecordScreen() {
     const id = Crypto.randomUUID();
     await clipQueue.beginCapture({ id, sessionId, uri, mode, newSong: false });
     if (!mountedRef.current) {
-      await clipQueue.recoverCapture(id);
+      await clipQueue.discardUnstartedCapture(id);
       return;
     }
     activeClipRef.current = id;
