@@ -76,7 +76,7 @@ export const api = {
     const name = `clip-${Date.now()}.m4a`;
     // React Native FormData file shape
     form.append("audio", {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
       uri: fileUri,
       name,
       type: "audio/m4a",

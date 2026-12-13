@@ -1,8 +1,8 @@
 import React, { useRef, useState } from "react";
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
-import ViewShot, { captureRef } from "react-native-view-shot";
+import ViewShot, { captureRef, type ViewShotRef } from "react-native-view-shot";
 import * as Sharing from "expo-sharing";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import { Feather } from "@expo/vector-icons";
 
 import { ChordLyricView } from "@/src/components/ChordLyricView";
@@ -38,7 +38,7 @@ export function ShareChartButton({
   rawLyrics,
   refinementLevel,
 }: Props) {
-  const ref = useRef<View>(null);
+  const ref = useRef<ViewShotRef>(null);
   const [busy, setBusy] = useState(false);
 
   const share = async () => {
@@ -50,10 +50,8 @@ export function ShareChartButton({
         result: "tmpfile",
       });
       // Move to a stable path so the file extension is correct for sharing.
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const cacheDir = (FileSystem as any).cacheDirectory as string | undefined;
-      const dest = cacheDir
-        ? `${cacheDir}chordcatch-${songId}.png`
+      const dest = FileSystem.cacheDirectory
+        ? `${FileSystem.cacheDirectory}chordcatch-${songId}.png`
         : uri;
       try {
         if (dest !== uri) {

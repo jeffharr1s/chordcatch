@@ -10,7 +10,7 @@ import {
 import { useFocusEffect, useLocalSearchParams, useRouter, Stack } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
 import * as Sharing from "expo-sharing";
 
 import { ChordLyricView } from "@/src/components/ChordLyricView";
@@ -61,9 +61,7 @@ export default function SessionDetail() {
     setExporting(true);
     try {
       const safeName = (session.name || "setlist").replace(/[^a-z0-9-_]+/gi, "_");
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const cacheDir = (FileSystem as any).cacheDirectory as string | undefined;
-      const dest = `${cacheDir ?? ""}${safeName}.pdf`;
+      const dest = `${FileSystem.cacheDirectory ?? ""}${safeName}.pdf`;
       const url = api.setlistPdfUrl(session.id);
       const { uri } = await FileSystem.downloadAsync(url, dest);
       if (await Sharing.isAvailableAsync()) {
