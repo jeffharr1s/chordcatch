@@ -35,6 +35,7 @@ from fastapi import APIRouter, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.staticfiles import StaticFiles
 from motor.motor_asyncio import AsyncIOMotorClient
 from pydantic import BaseModel
+from pymongo.errors import DuplicateKeyError
 from starlette.middleware.cors import CORSMiddleware
 
 from openai import AsyncOpenAI
@@ -120,6 +121,11 @@ class ClipUploadResult(BaseModel):
     song: SongOut
     new_song_started: bool
     transcript_added: str
+
+
+class ClipUploadStatus(BaseModel):
+    status: str
+    result: Optional[ClipUploadResult] = None
 
 
 # ---------- helpers ----------
@@ -446,6 +452,11 @@ async def root():
     return {"service": "chordcatch", "ok": True}
 
 
+@api_router.get("/clip-upload-capabilities")
+async def clip_upload_capabilities():
+    return {"protocol": 1}
+
+
 @api_router.post("/sessions", response_model=SessionOut)
 async def create_session(body: SessionCreate):
     sid = str(uuid.uuid4())
@@ -499,11 +510,44 @@ async def delete_session(session_id: str):
     res = await db.sessions.delete_one({"id": session_id})
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Session not found")
+    await db.clip_uploads.delete_many({"session_id": session_id})
     for s in songs:
         song_dir = UPLOAD_DIR / s["id"]
         if song_dir.exists():
             shutil.rmtree(song_dir, ignore_errors=True)
     return {"deleted": True}
+
+
+async def clip_upload_status(session_id: str, clip_id: str) -> ClipUploadStatus:
+    job = await db.clip_uploads.find_one({"_id": f"{session_id}:{clip_id}"})
+    if job is None:
+        raise HTTPException(status_code=404, detail="Clip upload not found")
+    song = await db.songs.find_one(
+        {"session_id": session_id, f"processed_clips.{clip_id}": {"$exists": True}},
+        {"_id": 0},
+    )
+    if song:
+        if "result" not in job:
+            raise HTTPException(status_code=500, detail="Clip result is unavailable")
+        return ClipUploadStatus(
+            status="completed",
+            result=ClipUploadResult(**job["result"]),
+        )
+    status = job.get("status", "processing")
+    if status == "completed":
+        status = "uncertain"
+    if status == "processing":
+        started = datetime.fromisoformat(job["created_at"])
+        if (datetime.now(timezone.utc) - started).total_seconds() > 180:
+            status = "uncertain"
+    return ClipUploadStatus(status=status)
+
+
+@api_router.get(
+    "/sessions/{session_id}/clips/{clip_id}/status", response_model=ClipUploadStatus
+)
+async def get_clip_upload_status(session_id: str, clip_id: uuid.UUID):
+    return await clip_upload_status(session_id, str(clip_id))
 
 
 @api_router.post("/sessions/{session_id}/clip", response_model=ClipUploadResult)
@@ -512,18 +556,71 @@ async def upload_clip(
     audio: UploadFile = File(...),
     mode: str = Form("identify"),
     new_song: str = Form("false"),
+    clip_id: Optional[uuid.UUID] = Form(None),
 ):
     session = await db.sessions.find_one({"id": session_id}, {"_id": 0})
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
 
-    suffix = os.path.splitext(audio.filename or "")[1].lower() or ".m4a"
+    content = await audio.read()
+    request_id = str(clip_id) if clip_id else None
+    if request_id:
+        job_id = f"{session_id}:{request_id}"
+        digest = hashlib.sha256(content).hexdigest()
+        try:
+            await db.clip_uploads.insert_one(
+                {
+                    "_id": job_id,
+                    "session_id": session_id,
+                    "sha256": digest,
+                    "mode": mode,
+                    "new_song": new_song,
+                    "created_at": now_iso(),
+                    "status": "processing",
+                }
+            )
+        except DuplicateKeyError:
+            job = await db.clip_uploads.find_one({"_id": job_id})
+            if (
+                not job
+                or job["sha256"] != digest
+                or job["mode"] != mode
+                or job["new_song"] != new_song
+            ):
+                raise HTTPException(status_code=409, detail="Clip ID already used")
+            status = await clip_upload_status(session_id, request_id)
+            if status.result is not None:
+                return status.result
+            raise HTTPException(status_code=409, detail="Clip upload is processing")
+
+    try:
+        return await process_clip(
+            session_id, audio.filename, content, mode, new_song, request_id
+        )
+    except Exception:
+        if request_id:
+            await db.clip_uploads.update_one(
+                {"_id": f"{session_id}:{request_id}"},
+                {"$set": {"status": "uncertain"}},
+            )
+        logger.exception("Clip processing failed for session %s", session_id)
+        raise
+
+
+async def process_clip(
+    session_id: str,
+    filename: Optional[str],
+    content: bytes,
+    mode: str,
+    new_song: str,
+    clip_id: Optional[str],
+) -> ClipUploadResult:
+    suffix = os.path.splitext(filename or "")[1].lower() or ".m4a"
     if suffix not in (".mp3", ".m4a", ".mp4", ".wav", ".webm", ".mpga", ".mpeg"):
         suffix = ".m4a"
 
     # Persist the uploaded clip to disk so it can be played back later.
     clip_filename = f"{uuid.uuid4().hex}{suffix}"
-    content = await audio.read()
 
     with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
         tmp.write(content)
@@ -641,19 +738,38 @@ async def upload_clip(
             pass
 
     song_doc["updated_at"] = now_iso()
-
-    await db.songs.update_one(
-        {"id": song_doc["id"]},
-        {"$set": {k: v for k, v in song_doc.items() if k != "_id"}},
-        upsert=True,
-    )
-
-    return ClipUploadResult(
+    result = ClipUploadResult(
         session_id=session_id,
         song=public_song(song_doc),
         new_song_started=new_song_started,
         transcript_added=transcript,
     )
+    if clip_id:
+        saved = await db.clip_uploads.update_one(
+            {"_id": f"{session_id}:{clip_id}"},
+            {"$set": {"result": result.model_dump()}},
+        )
+        if saved.matched_count != 1:
+            raise RuntimeError("Clip upload record disappeared before commit")
+    song_fields = {
+        k: v for k, v in song_doc.items() if k not in ("_id", "processed_clips")
+    }
+    if clip_id:
+        song_fields[f"processed_clips.{clip_id}"] = True
+
+    await db.songs.update_one(
+        {"id": song_doc["id"]},
+        {"$set": song_fields},
+        upsert=True,
+    )
+
+    if clip_id:
+        await db.clip_uploads.update_one(
+            {"_id": f"{session_id}:{clip_id}"},
+            {"$set": {"status": "completed"}},
+        )
+
+    return result
 
 
 @api_router.post("/songs/{song_id}/refine", response_model=SongOut)
@@ -673,7 +789,15 @@ async def refine_song(song_id: str):
     song["key_guess"] = song.get("audio_key") or chart_payload.get("key")
     song["refinement_level"] = new_level
     song["updated_at"] = now_iso()
-    await db.songs.update_one({"id": song_id}, {"$set": {k: v for k, v in song.items() if k != "_id"}})
+    await db.songs.update_one(
+        {"id": song_id},
+        {"$set": {
+            "chart": song["chart"],
+            "key_guess": song["key_guess"],
+            "refinement_level": song["refinement_level"],
+            "updated_at": song["updated_at"],
+        }},
+    )
     return public_song(song)
 
 

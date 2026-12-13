@@ -1,6 +1,7 @@
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -10,7 +11,8 @@ import {
 import { useFocusEffect, useLocalSearchParams, useRouter, Stack } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
-import * as FileSystem from "expo-file-system";
+import * as FileSystem from "expo-file-system/legacy";
+import * as Crypto from "expo-crypto";
 import * as Sharing from "expo-sharing";
 
 import { ChordLyricView } from "@/src/components/ChordLyricView";
@@ -18,6 +20,7 @@ import { ChordInsights } from "@/src/components/ChordInsights";
 import { ClipPlayer } from "@/src/components/ClipPlayer";
 import { ShareChartButton } from "@/src/components/ShareChartButton";
 import { api, colors, type Session, type Song } from "@/src/lib/api";
+import { downloadPdf } from "@/src/lib/file-sharing";
 
 export default function SessionDetail() {
   const router = useRouter();
@@ -61,20 +64,22 @@ export default function SessionDetail() {
     setExporting(true);
     try {
       const safeName = (session.name || "setlist").replace(/[^a-z0-9-_]+/gi, "_");
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const cacheDir = (FileSystem as any).cacheDirectory as string | undefined;
-      const dest = `${cacheDir ?? ""}${safeName}.pdf`;
+      if (!FileSystem.cacheDirectory) throw new Error("Temporary storage is unavailable.");
+      const dest = `${FileSystem.cacheDirectory}${safeName}-${Crypto.randomUUID()}.pdf`;
       const url = api.setlistPdfUrl(session.id);
-      const { uri } = await FileSystem.downloadAsync(url, dest);
+      const uri = await downloadPdf(FileSystem.createDownloadResumable(url, dest));
       if (await Sharing.isAvailableAsync()) {
         await Sharing.shareAsync(uri, {
           mimeType: "application/pdf",
           dialogTitle: `Share ${session.name} setlist`,
           UTI: "com.adobe.pdf",
         });
+      } else {
+        throw new Error("Sharing is unavailable on this device.");
       }
     } catch (e) {
       console.warn("setlist export failed", e);
+      Alert.alert("Setlist export failed", e instanceof Error ? e.message : "Please try again.");
     } finally {
       setExporting(false);
     }

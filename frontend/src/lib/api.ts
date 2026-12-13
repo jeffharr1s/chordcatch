@@ -38,12 +38,48 @@ export type ClipResult = {
   transcript_added: string;
 };
 
+export type ClipUploadStatus =
+  | { status: "not_found" | "processing" | "uncertain" }
+  | { status: "completed"; result: ClipResult };
+
+async function requestWithTimeout<T>(
+  url: string,
+  options: RequestInit,
+  timeoutMs: number,
+  read: (response: Response) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const response = await fetch(url, { ...options, signal: controller.signal });
+    return await read(response);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const text = await res.text();
     throw new Error(`API ${res.status}: ${text.slice(0, 200)}`);
   }
   return (await res.json()) as T;
+}
+
+let clipProtocolVerified = false;
+
+async function ensureClipUploadProtocol(): Promise<void> {
+  if (clipProtocolVerified) return;
+  const capabilities = await requestWithTimeout(
+    `${BASE}/api/clip-upload-capabilities`,
+    {},
+    15000,
+    json<{ protocol: number }>,
+  );
+  if (capabilities.protocol !== 1) {
+    throw new Error("The backend does not support safe recording uploads.");
+  }
+  clipProtocolVerified = true;
 }
 
 export const api = {
@@ -70,24 +106,49 @@ export const api = {
     sessionId: string,
     fileUri: string,
     mode: "identify" | "listen",
-    newSong = false,
+    newSong: boolean,
+    clipId: string,
   ): Promise<ClipResult> {
+    await ensureClipUploadProtocol();
     const form = new FormData();
     const name = `clip-${Date.now()}.m4a`;
     // React Native FormData file shape
     form.append("audio", {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       uri: fileUri,
       name,
       type: "audio/m4a",
     } as any);
     form.append("mode", mode);
     form.append("new_song", newSong ? "true" : "false");
-    const res = await fetch(`${BASE}/api/sessions/${sessionId}/clip`, {
-      method: "POST",
-      body: form,
-    });
-    return json<ClipResult>(res);
+    form.append("clip_id", clipId);
+    return requestWithTimeout(
+      `${BASE}/api/sessions/${sessionId}/clip`,
+      { method: "POST", body: form },
+      60000,
+      json<ClipResult>,
+    );
+  },
+  async getClipUploadStatus(
+    sessionId: string,
+    clipId: string,
+  ): Promise<ClipUploadStatus> {
+    await ensureClipUploadProtocol();
+    return requestWithTimeout(
+      `${BASE}/api/sessions/${sessionId}/clips/${clipId}/status`,
+      {},
+      15000,
+      async (res): Promise<ClipUploadStatus> => {
+        if (res.status === 404) return { status: "not_found" };
+        const body = await json<{ status: string; result: ClipResult | null }>(res);
+        if (body.status === "completed" && body.result) {
+          return { status: "completed", result: body.result };
+        }
+        if (body.status === "processing" || body.status === "uncertain") {
+          return { status: body.status };
+        }
+        throw new Error("Invalid clip upload status response");
+      },
+    );
   },
   async refineSong(songId: string): Promise<Song> {
     const res = await fetch(`${BASE}/api/songs/${songId}/refine`, {
