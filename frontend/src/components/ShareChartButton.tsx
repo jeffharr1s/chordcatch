@@ -7,6 +7,7 @@ import { Feather } from "@expo/vector-icons";
 
 import { ChordLyricView } from "@/src/components/ChordLyricView";
 import { colors, type ChordSection } from "@/src/lib/api";
+import { copyForSharing } from "@/src/lib/file-sharing";
 
 type Props = {
   songId: string;
@@ -53,16 +54,12 @@ export function ShareChartButton({
       const dest = FileSystem.cacheDirectory
         ? `${FileSystem.cacheDirectory}chordcatch-${songId}.png`
         : uri;
-      try {
-        if (dest !== uri) {
-          await FileSystem.copyAsync({ from: uri, to: dest });
-        }
-      } catch {
-        // ignore; we'll just share the temp uri
-      }
+      const shareUri = await copyForSharing(uri, dest, (from, to) =>
+        FileSystem.copyAsync({ from, to }),
+      );
       const canShare = await Sharing.isAvailableAsync();
       if (canShare) {
-        await Sharing.shareAsync(dest, {
+        await Sharing.shareAsync(shareUri, {
           mimeType: "image/png",
           dialogTitle: `Share "${title}" chord chart`,
         });

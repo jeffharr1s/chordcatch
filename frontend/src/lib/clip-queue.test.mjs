@@ -228,6 +228,47 @@ test("a new capture is registered while the preceding upload is slow", async () 
   assert.deepEqual(calls, ["first", "second"]);
 });
 
+test("a failed older upload does not discard a newer marked capture", async () => {
+  const saved = storage();
+  const finishFirst = deferred();
+  const allowStatus = deferred();
+  const calls = [];
+  let statusStarted = false;
+  const queue = new ClipQueue({
+    load: saved.load,
+    save: saved.save,
+    preserve: async (item) => item.uri,
+    upload: async (item) => {
+      calls.push([item.id, item.newSong]);
+      if (item.id === "first") {
+        await finishFirst.promise;
+        throw new Error("response lost");
+      }
+      return item.id;
+    },
+    status: async () => {
+      statusStarted = true;
+      await allowStatus.promise;
+      return { status: "completed", result: "first" };
+    },
+  }, 5);
+  await queue.beginCapture(clip("first"));
+  await queue.markCapture("first");
+  await queue.finishCapture("first", "file://first.m4a");
+  await waitFor(() => calls.length === 1);
+  await queue.beginCapture(clip("second"));
+  await queue.markCapture("second");
+  await queue.finishCapture("second", "file://second.m4a");
+  finishFirst.resolve();
+  await waitFor(() => statusStarted);
+  assert.deepEqual(saved.items.map((item) => [item.id, item.newSong]), [
+    ["first", true], ["second", true],
+  ]);
+  allowStatus.resolve();
+  await waitFor(() => saved.items.length === 0);
+  assert.deepEqual(calls, [["first", true], ["second", true]]);
+});
+
 test("capture metadata survives a process restart", async () => {
   const directory = await mkdtemp(join(tmpdir(), "chordcatch-queue-test-"));
   const file = join(directory, "queue.json");
