@@ -751,11 +751,15 @@ async def process_clip(
         )
         if saved.matched_count != 1:
             raise RuntimeError("Clip upload record disappeared before commit")
-        song_doc.setdefault("processed_clips", {})[clip_id] = True
+    song_fields = {
+        k: v for k, v in song_doc.items() if k not in ("_id", "processed_clips")
+    }
+    if clip_id:
+        song_fields[f"processed_clips.{clip_id}"] = True
 
     await db.songs.update_one(
         {"id": song_doc["id"]},
-        {"$set": {k: v for k, v in song_doc.items() if k != "_id"}},
+        {"$set": song_fields},
         upsert=True,
     )
 

@@ -8,7 +8,7 @@ import {
   type ScrollViewInstance,
   View,
 } from "react-native";
-import { useLocalSearchParams, useRouter, Stack } from "expo-router";
+import { useLocalSearchParams, usePreventRemove, useRouter, Stack } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 import * as Haptics from "expo-haptics";
@@ -18,7 +18,6 @@ import {
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
   useAudioRecorder,
-  useAudioRecorderState,
 } from "expo-audio";
 
 import { ChordLyricView } from "@/src/components/ChordLyricView";
@@ -27,6 +26,8 @@ import { TopRecordButton } from "@/src/components/TopRecordButton";
 import { Waveform } from "@/src/components/Waveform";
 import { api, colors, type Song } from "@/src/lib/api";
 import { clipQueue } from "@/src/lib/persistent-clip-queue";
+import { prepareToLeaveRecording, recoverRecording } from "@/src/lib/recording-recovery";
+import { reconcileSong } from "@/src/lib/song-updates";
 
 // Length of each rolling audio chunk (ms). Short enough for fast feedback,
 // long enough for Whisper / ACRCloud to have a chance.
@@ -50,8 +51,6 @@ export default function RecordScreen() {
     ...RecordingPresets.HIGH_QUALITY,
     directory: "document",
   });
-  const recState = useAudioRecorderState(recorder);
-
   const [songs, setSongs] = useState<Song[]>([]);
   const [permError, setPermError] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
@@ -60,15 +59,31 @@ export default function RecordScreen() {
   const [queuePending, setQueuePending] = useState(0);
   const [transitioning, setTransitioning] = useState(false);
   const [recordingError, setRecordingError] = useState<string | null>(null);
+  const [captureOwned, setCaptureOwned] = useState(false);
   const unsupported = Platform.OS === "web";
   const [newSongArmed, setNewSongArmed] = useState(false);
 
   // refs so async callbacks see latest values
   const recordingRef = useRef(false);
+  const mountedRef = useRef(true);
   const activeClipRef = useRef<string | null>(null);
   const transitionRef = useRef(false);
   const scrollRef = useRef<ScrollViewInstance>(null);
   const songsRef = useRef<Song[]>([]);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      recordingRef.current = false;
+      const id = activeClipRef.current;
+      if (id) {
+        void clipQueue.recoverCapture(id).catch((error: unknown) =>
+          console.warn("Could not preserve capture after screen removal", error),
+        );
+      }
+    };
+  }, []);
 
   useEffect(() => {
     songsRef.current = songs;
@@ -81,22 +96,24 @@ export default function RecordScreen() {
     });
     const unsubscribeResults = clipQueue.onResult((clip, res) => {
       if (clip.sessionId !== sessionId) return;
-      setSongs((prev) => {
-        const idx = prev.findIndex((song) => song.id === res.song.id);
-        if (idx === -1) return [...prev, res.song];
-        const next = [...prev];
-        next[idx] = res.song;
-        return next;
-      });
+      setSongs((prev) => reconcileSong(prev, res.song));
       if (res.new_song_started && songsRef.current.length > 0) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(
           (error: unknown) => console.warn("notification haptic failed", error),
         );
       }
     });
+    const unsubscribeRecovery = clipQueue.onCaptureRecovered((id) => {
+      if (activeClipRef.current === id) {
+        activeClipRef.current = null;
+        setCaptureOwned(false);
+        setNewSongArmed(false);
+      }
+    });
     return () => {
       unsubscribeQueue();
       unsubscribeResults();
+      unsubscribeRecovery();
     };
   }, [sessionId, unsupported]);
 
@@ -136,16 +153,25 @@ export default function RecordScreen() {
     if (!id) throw new Error("Recording has no saved queue entry.");
     await clipQueue.finishCapture(id, uri);
     activeClipRef.current = null;
-    setNewSongArmed(false);
+    if (mountedRef.current) {
+      setCaptureOwned(false);
+      setNewSongArmed(false);
+    }
   }, []);
 
   const startNew = useCallback(async () => {
     await recorder.prepareToRecordAsync();
+    if (!mountedRef.current) return;
     const uri = recorder.uri;
     if (!uri) throw new Error("The recorder did not provide a clip file.");
     const id = Crypto.randomUUID();
     await clipQueue.beginCapture({ id, sessionId, uri, mode, newSong: false });
+    if (!mountedRef.current) {
+      await clipQueue.recoverCapture(id);
+      return;
+    }
     activeClipRef.current = id;
+    setCaptureOwned(true);
     recorder.record();
   }, [mode, recorder, sessionId]);
 
@@ -160,15 +186,18 @@ export default function RecordScreen() {
     setTransitioning(true);
     try {
       await clipQueue.start();
+      if (!mountedRef.current) return;
       await startNew();
     } catch (error) {
       console.warn("Could not initialise recording uploads", error);
       recordingRef.current = false;
-      setRecording(false);
-      setRecordingError("Could not start recording or restore its queue. Do not clear app storage.");
+      if (mountedRef.current) {
+        setRecording(false);
+        setRecordingError("Could not start recording or restore its queue. Do not clear app storage.");
+      }
     } finally {
       transitionRef.current = false;
-      setTransitioning(false);
+      if (mountedRef.current) setTransitioning(false);
     }
 
     while (recordingRef.current) {
@@ -180,13 +209,16 @@ export default function RecordScreen() {
       let uri: string | null = null;
       try {
         await recorder.stop();
+        if (!mountedRef.current) break;
         uri = recorder.uri;
         if (!uri) throw new Error("The recorder did not provide a clip file.");
         await queueFinishedClip(uri);
+        if (!mountedRef.current) break;
         await startNew();
       } catch (e) {
         console.warn("Could not save recording clip", e);
         recordingRef.current = false;
+        if (!mountedRef.current) break;
         setRecording(false);
         setRecordingError(
           `Recording stopped unexpectedly. Do not clear app storage.${uri ? ` Original file: ${uri}` : ""}`,
@@ -200,7 +232,7 @@ export default function RecordScreen() {
         }
       } finally {
         transitionRef.current = false;
-        setTransitioning(false);
+        if (mountedRef.current) setTransitioning(false);
       }
       if (!recordingRef.current) break;
     }
@@ -217,18 +249,21 @@ export default function RecordScreen() {
       let uri: string | null = null;
       try {
         await recorder.stop();
+        if (!mountedRef.current) return false;
         uri = recorder.uri;
         if (!uri) throw new Error("The recorder did not provide a clip file.");
         await queueFinishedClip(uri);
       } catch (e) {
         console.warn("stop failed", e);
-        setRecordingError(
-          `Could not queue the final clip.${uri ? ` Original file: ${uri}` : ""}`,
-        );
+        if (mountedRef.current) {
+          setRecordingError(
+            `Could not queue the final clip.${uri ? ` Original file: ${uri}` : ""}`,
+          );
+        }
         return false;
       } finally {
         transitionRef.current = false;
-        setTransitioning(false);
+        if (mountedRef.current) setTransitioning(false);
       }
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
       return true;
@@ -237,6 +272,26 @@ export default function RecordScreen() {
     startChunkLoop();
     return true;
   };
+
+  usePreventRemove(recording || transitioning || captureOwned, ({ repeat }) => {
+    void prepareToLeaveRecording(
+      transitionRef.current,
+      recordingRef.current,
+      handleStart,
+      () => recorder.isRecording || activeClipRef.current !== null,
+    ).then((result) => {
+      if (!mountedRef.current) return;
+      if (result === "ready") repeat();
+      if (result === "recover") {
+        setRecordingError((current) =>
+          current || "Recover the interrupted recording before leaving this screen.",
+        );
+      }
+    }).catch((error: unknown) => {
+      console.warn("Could not stop recording before leaving", error);
+      if (mountedRef.current) setRecordingError("Could not stop recording. Keep app storage.");
+    });
+  });
 
   // Mark a song boundary: the next uploaded chunk starts a fresh song.
   const handleNewSong = async () => {
@@ -249,10 +304,35 @@ export default function RecordScreen() {
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     } catch (error) {
       console.warn("Could not save song boundary", error);
-      setRecordingError("Could not save the song marker. Stop recording and keep app storage.");
+      if (mountedRef.current) {
+        setRecordingError("Could not save the song marker. Stop recording and keep app storage.");
+      }
     } finally {
       transitionRef.current = false;
-      setTransitioning(false);
+      if (mountedRef.current) setTransitioning(false);
+    }
+  };
+
+  const retryRecording = async () => {
+    if (transitionRef.current || recordingRef.current) return;
+    transitionRef.current = true;
+    setTransitioning(true);
+    try {
+      await recoverRecording(recorder, clipQueue, activeClipRef.current);
+      activeClipRef.current = null;
+      if (mountedRef.current) {
+        setCaptureOwned(false);
+        setNewSongArmed(false);
+        setRecordingError(null);
+      }
+    } catch (error) {
+      console.warn("Could not recover recording", error);
+      if (mountedRef.current) {
+        setRecordingError("Could not recover the recording. Keep app storage and try again.");
+      }
+    } finally {
+      transitionRef.current = false;
+      if (mountedRef.current) setTransitioning(false);
     }
   };
 
@@ -265,15 +345,7 @@ export default function RecordScreen() {
       <View style={styles.topBar}>
         <Pressable
           testID="back-button"
-          onPress={async () => {
-            if (transitionRef.current) return;
-            if (recordingRef.current && !(await handleStart())) return;
-            if (recState.isRecording && recorder.isRecording) {
-              console.warn("Recorder is still active; refusing to leave.");
-              return;
-            }
-            router.back();
-          }}
+          onPress={() => router.back()}
           style={styles.iconBtn}
         >
           <Feather name="chevron-left" size={22} color={colors.text} />
@@ -406,9 +478,7 @@ export default function RecordScreen() {
                         try {
                           setUploading(true);
                           const refined = await api.refineSong(song.id);
-                          setSongs((prev) =>
-                            prev.map((s) => (s.id === refined.id ? refined : s)),
-                          );
+                          setSongs((prev) => reconcileSong(prev, refined));
                         } finally {
                           setUploading(false);
                         }
@@ -429,6 +499,18 @@ export default function RecordScreen() {
           {permError || recordingError ? (
             <View style={styles.permBanner}>
               <Text style={styles.permError}>{permError || recordingError}</Text>
+              {recordingError && !recording && !permError && (
+                <Pressable
+                  accessibilityRole="button"
+                  disabled={transitioning}
+                  onPress={retryRecording}
+                  testID="retry-recording"
+                >
+                  <Text style={[styles.permError, { textDecorationLine: "underline" }]}>
+                    Recover recording
+                  </Text>
+                </Pressable>
+              )}
             </View>
           ) : null}
         </>

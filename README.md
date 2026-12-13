@@ -57,7 +57,13 @@ After an unexpected app shutdown, an interrupted recording is kept in the
 queue. The app offers to upload it, but it may be incomplete or unplayable
 because the operating system did not finish writing the audio. It is not sent
 automatically. Keep app storage until the recording has been checked and backed
-up. Clip IDs are checked within their recording session.
+up. Leaving the recording screen stops and queues the current clip first.
+If recording stops with an error, use **Recover recording** to make the
+screen usable again; an unfinished clip is kept for the same explicit upload
+decision. If saving a stopped clip fails, use **Retry saving** in the upload
+banner; the clip remains queued ahead of later clips while the app is running.
+If preserving an interrupted clip fails, use **Retry preserving** in the same
+banner. Clip IDs are checked within their recording session.
 
 ## How audio works (and what does not work yet)
 

@@ -18,6 +18,8 @@ export type QueueSnapshot = {
   pending: number;
   error: string | null;
   interrupted: number;
+  stopped: number;
+  unrecovered: number;
 };
 
 export type ClipQueueDependencies<Result> = {
@@ -38,6 +40,12 @@ export class ClipQueue<Result> {
   private error: string | null = null;
   private listeners = new Set<(snapshot: QueueSnapshot) => void>();
   private resultListeners = new Set<(clip: QueuedClip, result: Result) => void>();
+  private captureListeners = new Set<(id: string) => void>();
+  private stoppedCaptures = new Map<string, string>();
+  private finishingCaptures = new Map<string, { uri: string; promise: Promise<void> }>();
+  private interruptingCaptures = new Map<string, Promise<void>>();
+  private recoveredCaptures = new Set<string>();
+  private unrecoveredCaptures = new Set<string>();
   private readonly deps: ClipQueueDependencies<Result>;
   private readonly retryDelayMs: number;
 
@@ -48,7 +56,7 @@ export class ClipQueue<Result> {
 
   start(): Promise<void> {
     if (!this.initialising) {
-      this.initialising = this.deps.load().then(async (items) => {
+      this.initialising = Promise.resolve().then(() => this.deps.load()).then(async (items) => {
         const restored = items.map((clip) =>
           clip.capture === "active" ? { ...clip, capture: "interrupted" as const } : clip,
         );
@@ -59,6 +67,9 @@ export class ClipQueue<Result> {
         this.lastCreatedAt = this.items.at(-1)?.createdAt ?? 0;
         this.emit();
         this.kick();
+      }).catch((error: unknown) => {
+        this.initialising = null;
+        throw error;
       });
     }
     return this.initialising;
@@ -73,6 +84,11 @@ export class ClipQueue<Result> {
   onResult(listener: (clip: QueuedClip, result: Result) => void): () => void {
     this.resultListeners.add(listener);
     return () => this.resultListeners.delete(listener);
+  }
+
+  onCaptureRecovered(listener: (id: string) => void): () => void {
+    this.captureListeners.add(listener);
+    return () => this.captureListeners.delete(listener);
   }
 
   async enqueue(
@@ -119,11 +135,73 @@ export class ClipQueue<Result> {
   }
 
   async finishCapture(id: string, uri: string): Promise<void> {
-    await this.changeCapture(id, (clip) => {
+    const ongoing = this.finishingCaptures.get(id);
+    if (ongoing) {
+      if (ongoing.uri !== uri) throw new Error("Capture URI changed during completion.");
+      return ongoing.promise;
+    }
+    const previousUri = this.stoppedCaptures.get(id);
+    if (previousUri !== undefined && previousUri !== uri) {
+      throw new Error("Stopped capture URI does not match.");
+    }
+    const promise = this.changeCapture(id, (clip) => {
       const { capture: _capture, ...ready } = clip;
       return { ...ready, uri };
+    }).then(() => {
+      if (this.stoppedCaptures.delete(id)) {
+        this.recoveredCaptures.add(id);
+        for (const listener of this.captureListeners) listener(id);
+      }
+      this.emit();
+      this.kick();
+    }, (error: unknown) => {
+      this.stoppedCaptures.set(id, uri);
+      this.emit();
+      throw error;
+    }).finally(() => {
+      this.finishingCaptures.delete(id);
     });
-    this.kick();
+    this.finishingCaptures.set(id, { uri, promise });
+    return promise;
+  }
+
+  async recoverCapture(id: string): Promise<void> {
+    const ongoing = this.finishingCaptures.get(id);
+    if (ongoing) return ongoing.promise;
+    const uri = this.stoppedCaptures.get(id);
+    if (uri !== undefined) return this.finishCapture(id, uri);
+    const interrupting = this.interruptingCaptures.get(id);
+    if (interrupting) return interrupting;
+    if (this.recoveredCaptures.delete(id)) return;
+    const promise = this.changeCapture(id, (clip) => ({ ...clip, capture: "interrupted" }))
+      .then(() => {
+        if (this.unrecoveredCaptures.delete(id)) {
+          this.recoveredCaptures.add(id);
+          for (const listener of this.captureListeners) listener(id);
+        }
+        this.emit();
+        this.kick();
+      }, (error: unknown) => {
+        this.unrecoveredCaptures.add(id);
+        this.emit();
+        throw error;
+      }).finally(() => {
+        this.interruptingCaptures.delete(id);
+      });
+    this.interruptingCaptures.set(id, promise);
+    return promise;
+  }
+
+  async retryStoppedCaptures(): Promise<void> {
+    for (const [id, uri] of this.stoppedCaptures) {
+      await this.finishCapture(id, uri);
+    }
+  }
+
+  async retryUnrecoveredCaptures(): Promise<void> {
+    for (const id of this.unrecoveredCaptures) {
+      await this.recoverCapture(id);
+    }
   }
 
   async recoverInterrupted(): Promise<void> {
@@ -169,6 +247,8 @@ export class ClipQueue<Result> {
       pending: this.items.filter((clip) => clip.capture !== "active").length,
       error: this.error,
       interrupted: this.items.filter((clip) => clip.capture === "interrupted").length,
+      stopped: this.stoppedCaptures.size,
+      unrecovered: this.unrecoveredCaptures.size,
     };
   }
 
