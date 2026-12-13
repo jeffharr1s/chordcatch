@@ -208,6 +208,95 @@ test("a failed unmount recovery remains visible and can be retried", async () =>
   await waitFor(() => saved.items.length === 0);
 });
 
+test("an unstarted capture is discarded without blocking later clips", async () => {
+  const saved = storage();
+  const uploads = [];
+  const queue = new ClipQueue({
+    load: saved.load,
+    save: saved.save,
+    preserve: async (item) => item.uri,
+    upload: async (item) => { uploads.push(item.id); return item.id; },
+    status: async () => ({ status: "not_found" }),
+  }, 5);
+  await queue.beginCapture(clip("unstarted"));
+  await queue.enqueue(clip("next"));
+  await queue.discardUnstartedCapture("unstarted");
+  await waitFor(() => saved.items.length === 0);
+  assert.deepEqual(uploads, ["next"]);
+});
+
+test("a failed unstarted-capture discard retains a recoverable queue entry", async () => {
+  const saved = storage();
+  let fail = false;
+  const queue = new ClipQueue({
+    load: saved.load,
+    save: async (items) => {
+      if (fail) throw new Error("storage unavailable");
+      await saved.save(items);
+    },
+    preserve: async (item) => item.uri,
+    upload: async (item) => item.id,
+    status: async () => ({ status: "not_found" }),
+  }, 5);
+  await queue.beginCapture(clip("unstarted"));
+  let snapshot;
+  queue.subscribe((value) => { snapshot = value; });
+  fail = true;
+  await assert.rejects(queue.discardUnstartedCapture("unstarted"), /storage unavailable/);
+  assert.equal(snapshot.unrecovered, 1);
+  assert.equal(saved.items[0].capture, "active");
+  fail = false;
+  await queue.retryUnrecoveredCaptures();
+  assert.equal(snapshot.unrecovered, 0);
+  assert.equal(saved.items[0].capture, "interrupted");
+});
+
+test("a failed discard falls back to preserving the capture", async () => {
+  const saved = storage();
+  let failDiscard = false;
+  const queue = new ClipQueue({
+    load: saved.load,
+    save: async (items) => {
+      if (failDiscard && items.length === 0) throw new Error("storage unavailable");
+      await saved.save(items);
+    },
+    preserve: async (item) => item.uri,
+    upload: async (item) => item.id,
+    status: async () => ({ status: "not_found" }),
+  }, 5);
+  await queue.beginCapture(clip("unstarted"));
+  failDiscard = true;
+  await queue.discardUnstartedCapture("unstarted");
+  assert.equal(saved.items[0].capture, "interrupted");
+});
+
+test("completed recovery is idempotent and does not affect a reused capture ID", async () => {
+  const saved = storage();
+  let failFinish = true;
+  const queue = new ClipQueue({
+    load: saved.load,
+    save: async (items) => {
+      if (failFinish && items.some((item) => item.id === "first" && !item.capture)) {
+        throw new Error("storage unavailable");
+      }
+      await saved.save(items);
+    },
+    preserve: async (item) => item.uri,
+    upload: async (item) => item.id,
+    status: async () => ({ status: "not_found" }),
+  }, 5);
+  await queue.beginCapture(clip("first"));
+  await assert.rejects(queue.finishCapture("first", "file://first.m4a"), /storage unavailable/);
+  failFinish = false;
+  await queue.retryStoppedCaptures();
+  await waitFor(() => saved.items.length === 0);
+  await queue.recoverCapture("first");
+  await queue.recoverCapture("first");
+  await queue.beginCapture(clip("first"));
+  await queue.recoverCapture("first");
+  assert.equal(saved.items[0].capture, "interrupted");
+});
+
 test("slow uploads preserve recording order and song boundaries", async () => {
   const saved = storage();
   const first = deferred();

@@ -44,7 +44,6 @@ export class ClipQueue<Result> {
   private stoppedCaptures = new Map<string, string>();
   private finishingCaptures = new Map<string, { uri: string; promise: Promise<void> }>();
   private interruptingCaptures = new Map<string, Promise<void>>();
-  private recoveredCaptures = new Set<string>();
   private unrecoveredCaptures = new Set<string>();
   private readonly deps: ClipQueueDependencies<Result>;
   private readonly retryDelayMs: number;
@@ -134,6 +133,25 @@ export class ClipQueue<Result> {
     await this.changeCapture(id, (clip) => ({ ...clip, newSong: true }));
   }
 
+  async discardUnstartedCapture(id: string): Promise<void> {
+    const discarded = await this.mutate(async () => {
+      const index = this.items.findIndex((clip) => clip.id === id && clip.capture === "active");
+      if (index < 0) throw new Error("Active clip not found.");
+      const next = this.items.filter((_, itemIndex) => itemIndex !== index);
+      try {
+        await this.deps.save(next);
+      } catch (error) {
+        console.warn("Could not discard unstarted capture; preserving it instead", error);
+        return false;
+      }
+      this.items = next;
+      this.emit();
+      return true;
+    });
+    if (discarded) this.kick();
+    else await this.recoverCapture(id);
+  }
+
   async finishCapture(id: string, uri: string): Promise<void> {
     const ongoing = this.finishingCaptures.get(id);
     if (ongoing) {
@@ -149,7 +167,6 @@ export class ClipQueue<Result> {
       return { ...ready, uri };
     }).then(() => {
       if (this.stoppedCaptures.delete(id)) {
-        this.recoveredCaptures.add(id);
         for (const listener of this.captureListeners) listener(id);
       }
       this.emit();
@@ -172,11 +189,9 @@ export class ClipQueue<Result> {
     if (uri !== undefined) return this.finishCapture(id, uri);
     const interrupting = this.interruptingCaptures.get(id);
     if (interrupting) return interrupting;
-    if (this.recoveredCaptures.delete(id)) return;
-    const promise = this.changeCapture(id, (clip) => ({ ...clip, capture: "interrupted" }))
+    const promise = this.changeCapture(id, (clip) => ({ ...clip, capture: "interrupted" }), false)
       .then(() => {
         if (this.unrecoveredCaptures.delete(id)) {
-          this.recoveredCaptures.add(id);
           for (const listener of this.captureListeners) listener(id);
         }
         this.emit();
@@ -221,10 +236,15 @@ export class ClipQueue<Result> {
   private async changeCapture(
     id: string,
     change: (clip: QueuedClip) => QueuedClip,
+    requireActive = true,
   ): Promise<void> {
     await this.mutate(async () => {
       const index = this.items.findIndex((clip) => clip.id === id && clip.capture === "active");
-      if (index < 0) throw new Error("Active clip not found.");
+      if (index < 0) {
+        // Recovery can race with a successful completion and upload.
+        if (!requireActive) return;
+        throw new Error("Active clip not found.");
+      }
       const next = [...this.items];
       next[index] = change(next[index]);
       await this.deps.save(next);
