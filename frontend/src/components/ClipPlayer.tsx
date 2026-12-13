@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
@@ -25,7 +25,9 @@ export function ClipPlayer({ clipUrls, testIDPrefix = "clip-player" }: Props) {
   const player = useAudioPlayer(fullUrl);
   const status = useAudioPlayerStatus(player);
   const indexRef = useRef(index);
-  indexRef.current = index;
+  useLayoutEffect(() => {
+    indexRef.current = index;
+  }, [index]);
 
   // When a clip finishes, advance to the next one (if any).
   useEffect(() => {
