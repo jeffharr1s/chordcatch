@@ -52,7 +52,12 @@ class Collection:
             doc.update(update["$set"])
             return SimpleNamespace(matched_count=1)
         doc = self.docs.setdefault(query["id"], {})
-        doc.update(copy.deepcopy(update["$set"]))
+        for key, value in update["$set"].items():
+            if key.startswith("processed_clips."):
+                clip_id = key.split(".", 1)[1]
+                doc.setdefault("processed_clips", {})[clip_id] = copy.deepcopy(value)
+            else:
+                doc[key] = copy.deepcopy(value)
         return SimpleNamespace(matched_count=1)
 
 
@@ -187,6 +192,39 @@ class ClipUploadIdempotencyTests(unittest.IsolatedAsyncioTestCase):
         status = await server.get_clip_upload_status("session", clip_id)
         self.assertEqual(status.status, "uncertain")
         self.assertIsNone(status.result)
+
+    async def test_concurrent_uploads_preserve_each_completion_marker(self):
+        initial_id = uuid.uuid4()
+        initial = await self.upload(initial_id)
+        first_id, second_id = uuid.uuid4(), uuid.uuid4()
+        original_update = self.songs.update_one
+        all_ready = asyncio.Event()
+        updates = 0
+
+        async def update_together(*args, **kwargs):
+            nonlocal updates
+            updates += 1
+            if updates == 3:
+                all_ready.set()
+            await asyncio.wait_for(all_ready.wait(), timeout=2)
+            return await original_update(*args, **kwargs)
+
+        with patch.object(self.songs, "update_one", side_effect=update_together):
+            await asyncio.gather(
+                self.upload(first_id, new_song="false"),
+                self.upload(second_id, new_song="false"),
+                self.upload(None, new_song="false"),
+            )
+
+        markers = self.songs.docs[initial.song.id]["processed_clips"]
+        self.assertEqual(set(markers), {str(initial_id), str(first_id), str(second_id)})
+        for clip_id, new_song in (
+            (initial_id, "true"), (first_id, "false"), (second_id, "false")
+        ):
+            status = await server.get_clip_upload_status("session", clip_id)
+            self.assertEqual(status.status, "completed")
+            retry = await self.upload(clip_id, new_song=new_song)
+            self.assertEqual(retry.song.id, initial.song.id)
 
     async def test_refine_does_not_remove_a_concurrently_uploaded_clip(self):
         first = await self.upload(uuid.uuid4())

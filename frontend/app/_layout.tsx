@@ -20,7 +20,7 @@ SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   const [loaded, error] = useIconFonts();
-  const [queue, setQueue] = useState<QueueSnapshot>({ pending: 0, error: null, interrupted: 0 });
+  const [queue, setQueue] = useState<QueueSnapshot>({ pending: 0, error: null, interrupted: 0, stopped: 0, unrecovered: 0 });
   const [recoveryError, setRecoveryError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -38,6 +38,8 @@ export default function RootLayout() {
         pending: 0,
         error: "Could not restore saved recordings. Do not clear app storage.",
         interrupted: 0,
+        stopped: 0,
+        unrecovered: 0,
       });
     });
     return unsubscribe;
@@ -49,13 +51,45 @@ export default function RootLayout() {
 
   return (
     <View style={{ flex: 1 }}>
-      {(queue.pending > 0 || queue.error) && (
+      {(queue.pending > 0 || queue.error || queue.stopped > 0 || queue.unrecovered > 0) && (
         <View style={{ backgroundColor: "#3A2A12", padding: 8 }}>
           <Text accessibilityLiveRegion="polite" style={{ color: "#FFFFFF" }}>
-            {recoveryError || (queue.error
+            {recoveryError || (queue.stopped > 0 || queue.unrecovered > 0
+              ? "A recording could not be saved to the queue. Do not clear app storage."
+              : queue.error
               ? `Recording upload: ${queue.error}`
               : `${queue.pending} recording clip${queue.pending === 1 ? "" : "s"} waiting to upload`)}
           </Text>
+          {queue.stopped > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                clipQueue.retryStoppedCaptures().then(() => setRecoveryError(null)).catch((error: unknown) => {
+                  console.warn("Could not save stopped recordings", error);
+                  setRecoveryError("Could not save stopped recordings. Keep app storage and try again.");
+                });
+              }}
+            >
+              <Text style={{ color: "#FFFFFF", textDecorationLine: "underline" }}>
+                Retry saving {queue.stopped} stopped clip{queue.stopped === 1 ? "" : "s"}
+              </Text>
+            </Pressable>
+          )}
+          {queue.unrecovered > 0 && (
+            <Pressable
+              accessibilityRole="button"
+              onPress={() => {
+                clipQueue.retryUnrecoveredCaptures().then(() => setRecoveryError(null)).catch((error: unknown) => {
+                  console.warn("Could not preserve interrupted recordings", error);
+                  setRecoveryError("Could not preserve interrupted recordings. Keep app storage and try again.");
+                });
+              }}
+            >
+              <Text style={{ color: "#FFFFFF", textDecorationLine: "underline" }}>
+                Retry preserving {queue.unrecovered} interrupted clip{queue.unrecovered === 1 ? "" : "s"}
+              </Text>
+            </Pressable>
+          )}
           {queue.interrupted > 0 && (
             <Pressable
               accessibilityRole="button"
