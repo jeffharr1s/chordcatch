@@ -228,7 +228,12 @@ async def whisper_transcribe(file_path: str) -> str:
         oai = AsyncOpenAI(api_key=OPENAI_API_KEY)
         with open(file_path, "rb") as fh:
             result = await oai.audio.transcriptions.create(
-                file=fh, model="whisper-1", response_format="json"
+                file=fh,
+                model="whisper-1",
+                response_format="json",
+                # Without this Whisper guesses the language per clip and
+                # sometimes writes music as Korean/Japanese text.
+                language="en",
             )
         return (getattr(result, "text", None) or "").strip()
     except Exception as e:  # noqa: BLE001
