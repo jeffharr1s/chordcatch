@@ -11,5 +11,4 @@ Ordered safest and smallest first. Scheduled work lives in [ROADMAP.md](./ROADMA
 | B4 | Triad shapes and CAGED positions on the fretboard | Learn chord shapes all over the neck | Picking a chord shows its triad shapes by string set |
 | B5 | Fretboard color schemes | Personal preference | A setting switches between at least two schemes |
 | B7 | Settings page: microphone, lyrics language, listening focus, keyboard shortcuts | Choose options once instead of guessing each time | A Settings screen saves these choices and the recorder uses them |
-| B8 | Filter Whisper's invented phrases ("thanks for watching", "subscribe…") | Stop fake lyrics from music or silence | Known phrases are dropped before reaching the chart; unit test covers it |
 | B6 | Open dependency update PRs (Dependabot #3–#34) and stale PR #6 | Keep dependencies current | Each is merged or closed with a reason |

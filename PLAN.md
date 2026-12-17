@@ -37,7 +37,7 @@ Items 1–3 start after it's verified and merged.
 
 ### 0. Process and pending work
 
-- [ ] **0.1 CI + plan files.** GitHub Actions runs frontend lint, type-check and unit tests and the self-contained backend test; adds PLAN.md, ROADMAP.md, BACKLOG.md and docs/studio-mode-requirements.md.
+- [x] **0.1 CI + plan files.** GitHub Actions runs frontend lint, type-check and unit tests and the self-contained backend test; adds PLAN.md, ROADMAP.md, BACKLOG.md and docs/studio-mode-requirements.md.
   - *Test:* the PR's CI checks run and pass. Human: read ROADMAP.md and confirm the order.
 - [ ] **0.2 Checkpoint PR** (desktop recording plus two-panel view, commit 6ea10af).
   - *Test:* on a computer, open http://localhost:8081, start AI Listen, record 30 s of a song. **Pass:** chords and lyrics appear; lyrics on the left, guitar info on the right staying put while lyrics scroll; Back returns Home. **Broken:** recording won't start, nothing appears after about 30 s, or panels stack on a wide window.
@@ -47,6 +47,9 @@ Items 1–3 start after it's verified and merged.
 
 - [ ] **0.4 Lyrics in the right language (bug).** Whisper is called with no language, so it guesses per 10-second clip and sometimes writes Korean/Japanese (e.g. "시청해주셔서 감사합니다", "thank you for watching"). Fix: pass `language="en"` to Whisper.
   - *Test:* record 60 s of an English song. **Pass:** every new lyric line is English (Latin letters). **Broken:** any Korean/Japanese/Chinese characters appear in new lyrics. Wrong-but-English words are a separate known limitation (backlog B8), not a failure of this item.
+
+- [ ] **0.5 Filter Whisper's invented phrases.** On music or silence Whisper makes up caption-style text ("thanks for watching", "subscribe…", "skip translation… back to this video"). Drop known phrases before they reach the lyrics or chart.
+  - *Test:* write before code.
 
 ### 1. One recording mode + keyboard shortcuts
 - [ ] Remove the Identify/AI Listen choice; always try song recognition when it's configured. Space = start/stop, N = new song, M = mark moment (marker stored; playback of markers comes with item 5).
@@ -68,11 +71,13 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 - 2026-12-17: On web, recorded clips are held in memory only; a tab refresh mid-recording can lose the last unsent clip. Accepted by the user.
 - 2026-12-17: Two-panel layout approved and tagged as the known-good checkpoint.
 - 2026-12-17: Workflow above adopted.
-- 2026-12-17: Order proposed as 1–3, 8, 9, 4–7, 10, 11 (10 needs 6; 11 needs 4). **Pending the user's OK.**
+- 2026-12-17: Order 1–3, 8, 9, 4–7, 10, 11 (10 needs 6; 11 needs 4). Approved by the user ("ok, continue").
+- 2026-12-17: Whisper phrase filter (was backlog B8) moved up to item 0.5, right after the language fix. Approved with the same "ok".
 - Open: is about $0.50–1 per hour of recording OK for transcribing every clip (item 7)?
 
 ## Verification results
 
 | Item | Date | Result | Notes |
 |---|---|---|---|
+| 0.1 | 2026-12-17 | Verified (CI green + human OK of order) | PR #35 |
 | 0.2 | 2026-12-17 | Verified (human) | Recorded from the browser; approved layout ("nearly perfect") |
