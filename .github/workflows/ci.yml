@@ -44,4 +44,4 @@ jobs:
       # Only self-contained tests here. test_chordcatch.py and
       # test_iteration3_bpm_pdf.py call a live running server.
       - name: Unit tests
-        run: python -m unittest discover -s tests -p test_clip_upload_idempotency.py -v
+        run: python -m unittest tests.test_clip_upload_idempotency tests.test_whisper -v
