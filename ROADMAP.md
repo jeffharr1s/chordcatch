@@ -1,76 +1,45 @@
 # ChordCatch Roadmap
 
-This roadmap is capability-based rather than date-based. Dates should be
-assigned only after the audio-capture approach and deployment target are
-chosen.
+Ordered list. Each item becomes one or more small PRs following the workflow in
+[PLAN.md](./PLAN.md). Studio-mode audio requirements:
+[docs/studio-mode-requirements.md](./docs/studio-mode-requirements.md).
 
-## Now — Stabilize and establish a reliable baseline
+**Order:** 1 → 2 → 3 → 8 → 9 → 4 → 5 → 6 → 7 → 10 → 11
+(The user asked for 8–11 before 4–7. 10 needs 6's separate track of your
+playing, and 11 needs 4's song recognition, so they come after. **Pending the user's OK.**)
 
-- Keep the working Expo app screens and avoid the destructive
-  `reset-project` script.
-- Use one package manager consistently (the project declares Yarn).
-- Confirm local web preview, Expo Go, backend reachability, and environment
-  setup from a clean checkout.
-- Record known platform gaps: web recording, input selection, system audio,
-  authentication, production hosting, and release signing.
+## Now: quick wins
 
-## Next — Validate Windows system audio plus microphone capture
+1. **One recording mode + keyboard shortcuts.** Song recognition always runs in the background (no Identify/AI Listen choice). Space = start/stop, N = new song, M = mark this moment.
+2. **Microphone picker.** Choose the webcam mic or the audio interface (XLR). Needed before Studio mode.
+3. **Fretboard with character.** Looks like a real neck (rosewood, metal frets, pearl inlays, nut, string gauges); color dots by role (root, 3rd, 5th…); show open strings (fret 0). Every note stays clearly readable.
 
-- Prove OS-level loopback capture from the active Windows playback endpoint
-  while recording an explicitly selected microphone into independent tracks.
-- Test YouTube, a different browser, a local audio file, and microphone speech
-  simultaneously.
-- Preserve both original tracks and synchronized timing; test independent and
-  combined playback without mixing the source files together.
-- Document platform and audio-endpoint limitations; do not treat browser
-  tab-capture as equivalent to system-wide loopback.
+## Then: theory and rhythm
 
-## Then — Build the Windows desktop recording and settings experience
+8. **Theory panel** under the scales: the chords of the key numbered (I, ii, iii, IV, V, vi) with the song's chords highlighted; a circle of fifths with the key and neighbors marked; a plain-English note on how it applies to this song; click any part for a popup with more detail. It can also suggest which scales fit best.
+9. **Rhythm chart view:** `G7 | //// | //// |` with the current bar lit up. Needs beat/bar tracking from the audio. **Design check with the user before code.**
 
-- Choose a Windows desktop shell or native capture helper based on the
-  feasibility spike.
-- Implement playback endpoint and microphone selection, optional mic capture,
-  source meters, independent storage, shared timestamps, and the recording
-  lifecycle.
-- Replace the misleading Home settings shortcut with actual audio settings.
-- Surface permission, network, upload, and analysis failures instead of
-  silently presenting empty sessions.
-- Validate transcription quality on system audio and microphone audio
-  independently.
+## Next: core song features
 
-## After that — Finish the musician's session workflow
+4. **Song mode for recognized songs.** Full time-synced lyrics (LRCLIB) with the current line highlighted karaoke-style, the position in the song (ACRCloud `play_offset_ms`), tempo, and the song's known chords labeled "Reference". Setting: **Follow the record** (your playing can't change it) or **Follow me**. Only works for commercially released recordings.
+5. **Proper session playback.** One continuous, seekable recording per session (not 10-second clips), with M markers to jump to. Also fixes the reported play-button problem.
+6. **Studio mode.** Band (computer audio via loopback) and You (XLR mic via interface) recorded as two separate tracks; playback mixer (Band / You / Both); song analysis from the Band track only, so your playing can't confuse it. Asks before a session what to capture. Computer only.
+7. **Live lyric feed for unrecognized songs.** Lines only get added, never rewritten in front of you; every clip transcribed; chords over the exact word; karaoke highlighting from word timestamps; chorus memory; "Next" chord fixed. Costs about $0.50–1 per hour of recording; **needs the user's OK.**
 
-- Improve organization and editing of saved sessions.
-- Add synchronized dual-track session playback, independent and combined
-  listening, volume/mute/solo controls, and source comparison.
-- Keep chart, chord/key/scale, tempo, and playback useful in saved sessions.
-- Label estimates and chart-derived information clearly.
-- Refine responsive layout and accessibility for desktop and phone.
+## Later
 
-## Optional — Non-destructive mixing and source-selectable analysis
+10. **Practice feedback.** From your own track (needs 6): where you were off, what to practice, and keeping the cool moments.
+11. **Practice and Performance modes** for songs it already knows (needs 4): the full known chart from the start, following along; then a clean big-text view for playing live.
 
-- Let the user create a mix/export on demand from selected tracks and levels.
-- Store each mix as a new derived asset with provenance; never overwrite or
-  discard source tracks.
-- Let the user analyze either original track or a selected mix.
-- Keep auto-mixing off by default; combined playback is not a saved mix.
+## Release foundation (when sharing beyond this PC)
 
-## Release candidate — Desktop app, optional web companion, and controlled deployment
+- Backend authentication before exposing sessions on a network; restrict CORS; validate upload sizes and types.
+- Retention/deletion policy for audio; privacy notes about microphone, system audio and external AI processing.
+- Deployment, monitoring, cost limits, backups.
 
-- Package and test the Windows desktop app; optionally host an HTTPS PWA
-  companion for viewing sessions. The PWA is not the system-audio capture
-  component.
-- Verify that source tracks, derived mixes, and analysis selections remain
-  distinct and synchronized through export.
-- Secure the API, database, clip storage, upload limits, CORS, and secrets.
-- Decide retention/deletion policy and publish accurate privacy disclosures.
-- Make unit/API tests self-contained and run them in CI.
-- Test browser and native flows on real target devices; only then plan a public
-  release or a signed Android build.
+## Not recommended for now
 
-## Not scheduled yet
-
-- Capture of protected or exclusive-mode audio that Windows does not expose
-  through the selected loopback endpoint.
-- Accounts, multi-user access, and cross-device sync.
-- Public store release, paid plans, or production deployment.
+- Scraping chord websites (Ultimate Guitar etc.): against their terms and fragile. Reference chords come from Claude's knowledge, labeled as such.
+- AI separation of your guitar from speaker audio: Studio mode's separate tracks make it unnecessary.
+- Color themes for the whole app.
+- Capturing protected/exclusive-mode audio that Windows loopback doesn't expose.
