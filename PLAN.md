@@ -30,7 +30,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 ## Current status
 
-**Waiting on:** human live check of item 0.3 (fretboard markers and chord tones).
+**Waiting on:** human live check of item 0.4 (lyrics in English).
 Items 1–3 start after it's verified and merged.
 
 ## Items
@@ -39,10 +39,10 @@ Items 1–3 start after it's verified and merged.
 
 - [x] **0.1 CI + plan files.** GitHub Actions runs frontend lint, type-check and unit tests and the self-contained backend test; adds PLAN.md, ROADMAP.md, BACKLOG.md and docs/studio-mode-requirements.md.
   - *Test:* the PR's CI checks run and pass. Human: read ROADMAP.md and confirm the order.
-- [ ] **0.2 Checkpoint PR** (desktop recording plus two-panel view, commit 6ea10af).
+- [x] **0.2 Checkpoint PR** (desktop recording plus two-panel view, commit 6ea10af).
   - *Test:* on a computer, open http://localhost:8081, start AI Listen, record 30 s of a song. **Pass:** chords and lyrics appear; lyrics on the left, guitar info on the right staying put while lyrics scroll; Back returns Home. **Broken:** recording won't start, nothing appears after about 30 s, or panels stack on a wide window.
   - *Verified by the human 2026-12-17:* recorded several sessions from the browser and approved the layout.
-- [ ] **0.3 Fretboard markers, chord tones, intervals, more scales** (branch `feat/fretboard-markers-chord-tones`).
+- [x] **0.3 Fretboard markers, chord tones, intervals, more scales** (branch `feat/fretboard-markers-chord-tones`).
   - *Test:* open a saved session on a computer. **Pass:** frets 3/5/7/9/15/17/19/21 have amber numbers; 12 shows a highlighted band and "12 ••"; the row under the numbers reads G A B C# E G A B C#; "Chord tones (arpeggio)" shows only the current chord's notes (e.g. Bm → B, D, F#); "Intervals" switches dots to R/b3/5…; Mixolydian and Dorian buttons exist; the legend is under the neck. **Broken:** wrong notes (e.g. Bm shows a C), a switch that does nothing, or a layout overflowing the panel.
 
 - [ ] **0.4 Lyrics in the right language (bug).** Whisper is called with no language, so it guesses per 10-second clip and sometimes writes Korean/Japanese (e.g. "시청해주셔서 감사합니다", "thank you for watching"). Fix: pass `language="en"` to Whisper.
@@ -80,4 +80,5 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 | Item | Date | Result | Notes |
 |---|---|---|---|
 | 0.1 | 2026-12-17 | Verified (CI green + human OK of order) | PR #35 |
-| 0.2 | 2026-12-17 | Verified (human) | Recorded from the browser; approved layout ("nearly perfect") |
+| 0.2 | 2026-12-17 | Verified (human) | Recorded from the browser; approved layout ("nearly perfect"). Merged PR #36 |
+| 0.3 | 2026-12-17 | Verified (human: "0.3 verified") | PR #38 |
