@@ -14,7 +14,9 @@ export type ScaleName =
   | "minor-pentatonic"
   | "major"
   | "minor"
-  | "blues";
+  | "blues"
+  | "mixolydian"
+  | "dorian";
 
 export const SCALE_OPTIONS: { name: ScaleName; label: string; intervals: number[] }[] = [
   { name: "major-pentatonic", label: "Major pent.", intervals: [0, 2, 4, 7, 9] },
@@ -22,7 +24,53 @@ export const SCALE_OPTIONS: { name: ScaleName; label: string; intervals: number[
   { name: "major", label: "Major", intervals: [0, 2, 4, 5, 7, 9, 11] },
   { name: "minor", label: "Natural minor", intervals: [0, 2, 3, 5, 7, 8, 10] },
   { name: "blues", label: "Blues", intervals: [0, 3, 5, 6, 7, 10] },
+  // Major with a flat 7: the classic blues/rock sound over dominant 7th chords.
+  { name: "mixolydian", label: "Mixolydian", intervals: [0, 2, 4, 5, 7, 9, 10] },
+  // Minor with a natural 6: jazzy/funky minor (Santana, "Oye Como Va").
+  { name: "dorian", label: "Dorian", intervals: [0, 2, 3, 5, 7, 9, 10] },
 ];
+
+// Role of each semitone distance from a root, as guitarists name them.
+const INTERVAL_LABELS = ["R", "b2", "2", "b3", "3", "4", "b5", "5", "b6", "6", "b7", "7"];
+
+export function intervalLabel(root: string, note: string): string {
+  const r = NOTES.indexOf(FLAT_TO_SHARP[root] ?? root);
+  const n = NOTES.indexOf(FLAT_TO_SHARP[note] ?? note);
+  if (r < 0 || n < 0) return "";
+  return INTERVAL_LABELS[(n - r + 12) % 12];
+}
+
+export type ChordTone = { note: string; role: string };
+
+// Notes of a chord symbol with their roles, e.g. A7 -> A(R) C#(3) E(5) G(b7).
+// Covers triads, sus, and 6/7 chords; slash bass notes are ignored. [] if unreadable.
+export function chordTones(chord: string | null | undefined): ChordTone[] {
+  if (!chord) return [];
+  const match = chord.trim().match(/^([A-G])([#b]?)([^/]*)/);
+  if (!match) return [];
+  const rootToken = `${match[1]}${match[2]}`;
+  const rootIndex = NOTES.indexOf(FLAT_TO_SHARP[rootToken] ?? rootToken);
+  if (rootIndex < 0) return [];
+  const q = match[3].toLowerCase();
+
+  const minor = /^m(?!aj)|^min/.test(q);
+  let intervals: number[];
+  if (q.startsWith("dim")) intervals = [0, 3, 6];
+  else if (q.startsWith("aug") || q.startsWith("+")) intervals = [0, 4, 8];
+  else if (q.includes("sus2")) intervals = [0, 2, 7];
+  else if (q.includes("sus")) intervals = [0, 5, 7];
+  else if (!minor && q !== "" && !/^(maj|\d|add)/.test(q)) return []; // e.g. "Tm": not a chord
+  else intervals = minor ? [0, 3, 7] : [0, 4, 7];
+
+  if (/maj7|maj9|ma7/.test(q)) intervals.push(11);
+  else if (/(^|[^a-z])(7|9|11|13)/.test(q) || /^m(in)?(7|9|11|13)/.test(q)) intervals.push(10);
+  else if (/6/.test(q)) intervals.push(9);
+
+  return intervals.map((i) => ({
+    note: NOTES[(rootIndex + i) % 12],
+    role: INTERVAL_LABELS[i % 12],
+  }));
+}
 
 export type ParsedKey = {
   root: string;
