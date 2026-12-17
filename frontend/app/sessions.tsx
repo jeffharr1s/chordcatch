@@ -5,6 +5,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Feather } from "@expo/vector-icons";
 
 import { api, colors, type Session } from "@/src/lib/api";
+import { goBack } from "@/src/lib/navigation";
 
 function formatDate(iso: string) {
   try {
@@ -49,7 +50,7 @@ export default function SessionsList() {
       <View style={styles.header}>
         <Pressable
           testID="sessions-back"
-          onPress={() => router.back()}
+          onPress={() => goBack(router, "/")}
           style={styles.iconBtn}
         >
           <Feather name="chevron-left" size={22} color={colors.text} />

@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { Platform } from "react-native";
 import * as FileSystem from "expo-file-system/legacy";
 
 import { api, type ClipResult } from "./api";
@@ -23,7 +24,26 @@ function isQueuedClip(value: unknown): value is QueuedClip {
   );
 }
 
-export const clipQueue = new ClipQueue<ClipResult>({
+// Browser: clips live only in memory (blob: URLs die with the tab), so there is
+// nothing worth saving or restoring across page loads. Agreed MVP trade-off: a
+// tab refresh mid-recording loses the last unsent clip or two.
+const webQueue = (): ClipQueue<ClipResult> => {
+  return new ClipQueue<ClipResult>({
+    load: async () => [],
+    save: async () => {},
+    preserve: async (clip) => clip.uri,
+    async upload(clip) {
+      const result = await api.uploadClip(
+        clip.sessionId, clip.uri, clip.mode, clip.newSong, clip.id,
+      );
+      URL.revokeObjectURL(clip.uri); // free the recording's memory once the server has it
+      return result;
+    },
+    status: (clip) => api.getClipUploadStatus(clip.sessionId, clip.id),
+  });
+};
+
+const nativeQueue = (): ClipQueue<ClipResult> => new ClipQueue<ClipResult>({
   async load() {
     const raw = await AsyncStorage.getItem(STORAGE_KEY);
     if (raw === null) return [];
@@ -55,3 +75,5 @@ export const clipQueue = new ClipQueue<ClipResult>({
     api.uploadClip(clip.sessionId, clip.uri, clip.mode, clip.newSong, clip.id),
   status: (clip) => api.getClipUploadStatus(clip.sessionId, clip.id),
 });
+
+export const clipQueue = Platform.OS === "web" ? webQueue() : nativeQueue();
