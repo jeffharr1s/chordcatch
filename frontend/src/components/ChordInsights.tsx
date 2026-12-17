@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { useWideLayout } from "@/src/components/SongPanels";
 import { colors, type ChordSection } from "@/src/lib/api";
 import {
+  findCurrentChartIndex,
   getChartProgression,
   getNextChartChord,
   getScaleNotes,
@@ -29,12 +31,58 @@ const STRINGS = [
 const FRET_COUNT = 22;
 const CHROMATIC_NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
-function Fretboard({ keyGuess, scaleName }: { keyGuess: string; scaleName: ScaleName }) {
+function Fretboard({
+  keyGuess,
+  scaleName,
+  wide,
+}: {
+  keyGuess: string;
+  scaleName: ScaleName;
+  wide: boolean;
+}) {
   const key = parseKey(keyGuess);
   const scaleNotes = getScaleNotes(keyGuess, scaleName);
   const noteSet = new Set(scaleNotes);
   if (!key || scaleNotes.length === 0) return null;
 
+  // Computer: frets stretch to fill the panel and dots get bigger. Phone: fixed width, scrolls sideways.
+  const cell = wide ? styles.fretCellWide : styles.fretCell;
+  const neck = (
+    <View style={wide ? styles.neckWide : undefined}>
+      {STRINGS.map((string, stringIndex) => (
+        <View key={`${string.name}-${stringIndex}`} style={[styles.fretRow, wide && styles.fretRowWide]}>
+          <Text style={styles.stringName}>{string.name}</Text>
+          {Array.from({ length: FRET_COUNT }, (_, fretIndex) => {
+            const fret = fretIndex + 1;
+            const note = CHROMATIC_NOTES[(string.pitch + fret) % 12];
+            const inScale = noteSet.has(note);
+            const isRoot = note === key.root;
+            return (
+              <View key={fret} style={cell}>
+                {inScale ? (
+                  <View style={[styles.noteDot, wide && styles.noteDotWide, isRoot && styles.rootDot]}>
+                    <Text style={[styles.noteText, wide && styles.noteTextWide, isRoot && styles.rootText]}>
+                      {note}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+            );
+          })}
+        </View>
+      ))}
+      <View style={styles.fretNumbers}>
+        <Text style={styles.stringName}> </Text>
+        {Array.from({ length: FRET_COUNT }, (_, fretIndex) => (
+          <Text key={fretIndex + 1} style={[styles.fretNumber, wide && styles.fretNumberWide]}>
+            {fretIndex + 1}
+          </Text>
+        ))}
+      </View>
+    </View>
+  );
+
+  if (wide) return <View style={styles.fretScroll}>{neck}</View>;
   return (
     <ScrollView
       horizontal
@@ -42,38 +90,7 @@ function Fretboard({ keyGuess, scaleName }: { keyGuess: string; scaleName: Scale
       style={styles.fretScroll}
       contentContainerStyle={styles.fretScrollContent}
     >
-      <View>
-        {STRINGS.map((string, stringIndex) => (
-          <View key={`${string.name}-${stringIndex}`} style={styles.fretRow}>
-            <Text style={styles.stringName}>{string.name}</Text>
-            {Array.from({ length: FRET_COUNT }, (_, fretIndex) => {
-              const fret = fretIndex + 1;
-              const note = CHROMATIC_NOTES[(string.pitch + fret) % 12];
-              const inScale = noteSet.has(note);
-              const isRoot = note === key.root;
-              return (
-                <View key={fret} style={styles.fretCell}>
-                  {inScale ? (
-                    <View style={[styles.noteDot, isRoot && styles.rootDot]}>
-                      <Text style={[styles.noteText, isRoot && styles.rootText]}>
-                        {note}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
-              );
-            })}
-          </View>
-        ))}
-        <View style={styles.fretNumbers}>
-          <Text style={styles.stringName}> </Text>
-          {Array.from({ length: FRET_COUNT }, (_, fretIndex) => (
-            <Text key={fretIndex + 1} style={styles.fretNumber}>
-              {fretIndex + 1}
-            </Text>
-          ))}
-        </View>
-      </View>
+      {neck}
     </ScrollView>
   );
 }
@@ -86,14 +103,32 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart }: Props) {
   const activeScale = selectedScale ?? defaultScale;
   const scale = SCALE_OPTIONS.find((option) => option.name === activeScale)!;
   const nextChord = getNextChartChord(progression, currentChord);
+  const currentIndex = findCurrentChartIndex(progression, currentChord);
   const displayKey = keyGuess?.trim() || "—";
+  // Computer screens: this card is the right-hand panel, so it can be larger.
+  const wide = useWideLayout();
+
+  const progressionChords = progression.map((chord, index) => (
+    <React.Fragment key={`${chord}-${index}`}>
+      {index > 0 ? <Text style={styles.progressionSeparator}>|</Text> : null}
+      <Text
+        style={[
+          styles.progressionChord,
+          wide && styles.progressionChordWide,
+          index === currentIndex && styles.progressionChordCurrent,
+        ]}
+      >
+        {chord}
+      </Text>
+    </React.Fragment>
+  ));
 
   return (
-    <View style={styles.card} testID="jam-callout">
+    <View style={[styles.card, wide && styles.cardWide]} testID="jam-callout">
       <View style={styles.chordRow}>
-        <View style={styles.currentChord}>
+        <View style={[styles.currentChord, wide && styles.currentChordWide]}>
           <Text style={styles.label}>CURRENT</Text>
-          <Text style={styles.currentValue} testID="current-chord">
+          <Text style={[styles.currentValue, wide && styles.currentValueWide]} testID="current-chord">
             {currentChord ?? "—"}
           </Text>
         </View>
@@ -121,19 +156,14 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart }: Props) {
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>CHORD PROGRESSION</Text>
-        {progression.length > 0 ? (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <View style={styles.progressionRow}>
-              {progression.map((chord, index) => (
-                <React.Fragment key={`${chord}-${index}`}>
-                  {index > 0 ? <Text style={styles.progressionSeparator}>|</Text> : null}
-                  <Text style={styles.progressionChord}>{chord}</Text>
-                </React.Fragment>
-              ))}
-            </View>
-          </ScrollView>
-        ) : (
+        {progression.length === 0 ? (
           <Text style={styles.emptyText}>Waiting for a chord chart.</Text>
+        ) : wide ? (
+          <View style={[styles.progressionRow, styles.progressionWrap]}>{progressionChords}</View>
+        ) : (
+          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+            <View style={styles.progressionRow}>{progressionChords}</View>
+          </ScrollView>
         )}
       </View>
 
@@ -166,7 +196,7 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart }: Props) {
         {parsedKey ? (
           <>
             <Text style={styles.scaleNotes}>{getScaleNotes(keyGuess, activeScale).join("  ·  ")}</Text>
-            <Fretboard keyGuess={keyGuess!} scaleName={activeScale} />
+            <Fretboard keyGuess={keyGuess!} scaleName={activeScale} wide={wide} />
           </>
         ) : (
           <Text style={styles.emptyText}>The fretboard appears when a key is detected.</Text>
@@ -185,6 +215,11 @@ const styles = StyleSheet.create({
     padding: 14,
     marginTop: 16,
   },
+  cardWide: { padding: 22 },
+  currentChordWide: { minHeight: 150, paddingHorizontal: 22 },
+  currentValueWide: { fontSize: 76 },
+  progressionChordWide: { fontSize: 22 },
+  progressionWrap: { flexWrap: "wrap", rowGap: 8 },
   chordRow: { flexDirection: "row", alignItems: "center", gap: 12 },
   currentChord: {
     flex: 1,
@@ -227,6 +262,13 @@ const styles = StyleSheet.create({
   sectionTitle: { color: colors.textDim, fontSize: 10, fontWeight: "800", letterSpacing: 1.2 },
   progressionRow: { flexDirection: "row", alignItems: "center", gap: 9, paddingTop: 10 },
   progressionChord: { color: colors.text, fontSize: 17, fontWeight: "700" },
+  progressionChordCurrent: {
+    color: colors.amber,
+    backgroundColor: "rgba(245,158,11,0.16)",
+    borderRadius: 6,
+    paddingHorizontal: 6,
+    overflow: "hidden",
+  },
   progressionSeparator: { color: colors.amber, fontSize: 15 },
   emptyText: { color: colors.textDim, fontSize: 12, marginTop: 9 },
   scaleHeading: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
@@ -273,4 +315,16 @@ const styles = StyleSheet.create({
   rootText: { color: "#171615" },
   fretNumbers: { flexDirection: "row", alignItems: "center", height: 22 },
   fretNumber: { width: 31, color: colors.textDim, fontSize: 9, textAlign: "center" },
+  neckWide: { width: "100%" },
+  fretRowWide: { height: 40 },
+  fretCellWide: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    borderLeftWidth: 1,
+    borderColor: "rgba(255,255,255,0.13)",
+  },
+  noteDotWide: { width: 28, height: 28, borderRadius: 14 },
+  noteTextWide: { fontSize: 11 },
+  fretNumberWide: { flex: 1, width: undefined, fontSize: 11 },
 });

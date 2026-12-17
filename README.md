@@ -137,6 +137,17 @@ sessions.
 
 ## Run on a phone with Expo Go
 
+On Windows, you can install the computer prerequisites with:
+
+```powershell
+cd D:\dev\claude-code\chordcatch
+powershell -ExecutionPolicy Bypass -File .\scripts\install-prerequisites.ps1
+```
+
+Follow the installer and agreement prompts. In the MongoDB installer, select
+**Install MongoD as a Service**. Install Expo Go separately on your phone at
+https://expo.dev/go. The script does not configure the app or provider keys.
+
 1. Make sure the backend is running and reachable from the phone.
 2. Set `EXPO_PUBLIC_BACKEND_URL` in `frontend/.env` to the computer's LAN IP,
    for example `http://192.168.1.23:8001` (use your actual IP, not this
@@ -167,7 +178,7 @@ credentials.
 ```powershell
 cd D:\dev\claude-code\chordcatch\backend
 Copy-Item .env.example .env
-python -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 python -m uvicorn server:app --reload --host 0.0.0.0 --port 8001
