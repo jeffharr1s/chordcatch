@@ -4,7 +4,9 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useWideLayout } from "@/src/components/SongPanels";
 import { colors, type ChordSection } from "@/src/lib/api";
 import {
+  chordTones,
   findCurrentChartIndex,
+  intervalLabel,
   getChartProgression,
   getNextChartChord,
   getScaleNotes,
@@ -29,24 +31,28 @@ const STRINGS = [
   { name: "E", pitch: 4 },
 ];
 const FRET_COUNT = 22;
+// Frets with inlay dots on a real guitar neck. 12 is the octave: the note
+// pattern starts over there, so it gets the double dot and a highlighted band.
+const INLAY_FRETS = new Set([3, 5, 7, 9, 12, 15, 17, 19, 21]);
+const OCTAVE_FRET = 12;
 const CHROMATIC_NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
 
-function Fretboard({
-  keyGuess,
-  scaleName,
-  wide,
-}: {
-  keyGuess: string;
-  scaleName: ScaleName;
+type FretboardProps = {
+  notes: Set<string>; // which notes get a dot
+  root: string; // highlighted in amber
+  label: (note: string) => string; // text inside each dot
   wide: boolean;
-}) {
-  const key = parseKey(keyGuess);
-  const scaleNotes = getScaleNotes(keyGuess, scaleName);
-  const noteSet = new Set(scaleNotes);
-  if (!key || scaleNotes.length === 0) return null;
+};
 
+// Note on the low E string at fret n, shown under the marker frets as a landmark.
+const lowENote = (fret: number) => CHROMATIC_NOTES[(4 + fret) % 12];
+
+function Fretboard({ notes, root, label, wide }: FretboardProps) {
   // Computer: frets stretch to fill the panel and dots get bigger. Phone: fixed width, scrolls sideways.
   const cell = wide ? styles.fretCellWide : styles.fretCell;
+  const markerStyle = (fret: number) =>
+    fret === OCTAVE_FRET ? styles.octaveCell : INLAY_FRETS.has(fret) ? styles.inlayCell : null;
+
   const neck = (
     <View style={wide ? styles.neckWide : undefined}>
       {STRINGS.map((string, stringIndex) => (
@@ -55,14 +61,13 @@ function Fretboard({
           {Array.from({ length: FRET_COUNT }, (_, fretIndex) => {
             const fret = fretIndex + 1;
             const note = CHROMATIC_NOTES[(string.pitch + fret) % 12];
-            const inScale = noteSet.has(note);
-            const isRoot = note === key.root;
+            const isRoot = note === root;
             return (
-              <View key={fret} style={cell}>
-                {inScale ? (
+              <View key={fret} style={[cell, markerStyle(fret)]}>
+                {notes.has(note) ? (
                   <View style={[styles.noteDot, wide && styles.noteDotWide, isRoot && styles.rootDot]}>
                     <Text style={[styles.noteText, wide && styles.noteTextWide, isRoot && styles.rootText]}>
-                      {note}
+                      {label(note)}
                     </Text>
                   </View>
                 ) : null}
@@ -73,11 +78,34 @@ function Fretboard({
       ))}
       <View style={styles.fretNumbers}>
         <Text style={styles.stringName}> </Text>
-        {Array.from({ length: FRET_COUNT }, (_, fretIndex) => (
-          <Text key={fretIndex + 1} style={[styles.fretNumber, wide && styles.fretNumberWide]}>
-            {fretIndex + 1}
-          </Text>
-        ))}
+        {Array.from({ length: FRET_COUNT }, (_, fretIndex) => {
+          const fret = fretIndex + 1;
+          const octave = fret === OCTAVE_FRET;
+          return (
+            <Text
+              key={fret}
+              style={[
+                styles.fretNumber,
+                wide && styles.fretNumberWide,
+                INLAY_FRETS.has(fret) && styles.inlayFretNumber,
+                octave && styles.octaveFretNumber,
+              ]}
+            >
+              {octave ? `${fret} ••` : fret}
+            </Text>
+          );
+        })}
+      </View>
+      <View style={styles.fretNumbers}>
+        <Text style={styles.stringName}> </Text>
+        {Array.from({ length: FRET_COUNT }, (_, fretIndex) => {
+          const fret = fretIndex + 1;
+          return (
+            <Text key={fret} style={[styles.fretNumber, wide && styles.fretNumberWide, styles.landmarkNote]}>
+              {INLAY_FRETS.has(fret) ? lowENote(fret) : ""}
+            </Text>
+          );
+        })}
       </View>
     </View>
   );
@@ -95,6 +123,70 @@ function Fretboard({
   );
 }
 
+function Legend({ view, labels }: { view: NeckView; labels: LabelMode }) {
+  const what = view === "chord" ? "chord" : "scale";
+  return (
+    <View style={styles.legend}>
+      <LegendItem dot={styles.rootDot} text={view === "chord" ? "Chord root" : "Key root"} />
+      <LegendItem dot={null} text={view === "chord" ? "Other chord notes" : "Other scale notes"} />
+      <View style={styles.legendItem}>
+        <View style={[styles.legendSwatch, styles.octaveCell]} />
+        <Text style={styles.legendText}>12 •• = octave: the pattern repeats from here</Text>
+      </View>
+      <Text style={styles.legendText}>
+        Amber fret numbers = the dots on your neck · bottom row = note on the low E string
+      </Text>
+      {labels === "intervals" ? (
+        <Text style={styles.legendText}>
+          R = root · b3/3 = minor/major third · 4 · 5 · b7/7 = flat/major seventh, counted from the {what} root
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+function LegendItem({ dot, text }: { dot: object | null; text: string }) {
+  return (
+    <View style={styles.legendItem}>
+      <View style={[styles.noteDot, styles.legendDot, dot]} />
+      <Text style={styles.legendText}>{text}</Text>
+    </View>
+  );
+}
+
+function Toggle<T extends string>({
+  options,
+  value,
+  onChange,
+}: {
+  options: { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <View style={styles.toggle}>
+      {options.map((option) => {
+        const selected = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            accessibilityRole="button"
+            accessibilityState={{ selected }}
+            onPress={() => onChange(option.value)}
+            style={[styles.toggleOption, selected && styles.scaleOptionSelected]}
+          >
+            <Text style={[styles.scaleOptionText, selected && styles.scaleOptionTextSelected]}>
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+type NeckView = "scale" | "chord";
+type LabelMode = "notes" | "intervals";
 export function ChordInsights({ keyGuess, currentChord, bpm, chart }: Props) {
   const progression = useMemo(() => getChartProgression(chart), [chart]);
   const parsedKey = parseKey(keyGuess);
@@ -105,6 +197,10 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart }: Props) {
   const nextChord = getNextChartChord(progression, currentChord);
   const currentIndex = findCurrentChartIndex(progression, currentChord);
   const displayKey = keyGuess?.trim() || "—";
+  const scaleNotes = getScaleNotes(keyGuess, activeScale);
+  const tones = chordTones(currentChord);
+  const [neckView, setNeckView] = useState<NeckView>("scale");
+  const [labelMode, setLabelMode] = useState<LabelMode>("notes");
   // Computer screens: this card is the right-hand panel, so it can be larger.
   const wide = useWideLayout();
 
@@ -168,6 +264,50 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart }: Props) {
       </View>
 
       <View style={styles.section}>
+        <View style={styles.neckControls}>
+          <Toggle
+            options={[
+              { value: "scale", label: "Scale" },
+              { value: "chord", label: "Chord tones (arpeggio)" },
+            ]}
+            value={neckView}
+            onChange={setNeckView}
+          />
+          <Toggle
+            options={[
+              { value: "notes", label: "Notes" },
+              { value: "intervals", label: "Intervals" },
+            ]}
+            value={labelMode}
+            onChange={setLabelMode}
+          />
+        </View>
+        {neckView === "chord" ? (
+          <>
+            <View style={styles.scaleHeading}>
+              <Text style={styles.sectionTitle}>
+                CHORD TONES FOR {tones.length > 0 ? currentChord : "CURRENT CHORD"}
+              </Text>
+            </View>
+            {tones.length > 0 ? (
+              <>
+                <Text style={styles.scaleNotes}>
+                  {tones.map((t) => `${t.note} (${t.role})`).join("  ·  ")}
+                </Text>
+                <Fretboard
+                  notes={new Set(tones.map((t) => t.note))}
+                  root={tones[0].note}
+                  label={(note) => (labelMode === "intervals" ? intervalLabel(tones[0].note, note) : note)}
+                  wide={wide}
+                />
+                <Legend view="chord" labels={labelMode} />
+              </>
+            ) : (
+              <Text style={styles.emptyText}>Chord tones appear when a chord is detected.</Text>
+            )}
+          </>
+        ) : (
+          <>
         <View style={styles.scaleHeading}>
           <Text style={styles.sectionTitle}>SCALE FOR {parsedKey ? displayKey : "KEY"}</Text>
           <Text style={styles.scaleName}>{scale.label.toUpperCase()}</Text>
@@ -195,11 +335,19 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart }: Props) {
         </ScrollView>
         {parsedKey ? (
           <>
-            <Text style={styles.scaleNotes}>{getScaleNotes(keyGuess, activeScale).join("  ·  ")}</Text>
-            <Fretboard keyGuess={keyGuess!} scaleName={activeScale} wide={wide} />
+            <Text style={styles.scaleNotes}>{scaleNotes.join("  ·  ")}</Text>
+            <Fretboard
+              notes={new Set(scaleNotes)}
+              root={parsedKey.root}
+              label={(note) => (labelMode === "intervals" ? intervalLabel(parsedKey.root, note) : note)}
+              wide={wide}
+            />
+            <Legend view="scale" labels={labelMode} />
           </>
         ) : (
           <Text style={styles.emptyText}>The fretboard appears when a key is detected.</Text>
+        )}
+          </>
         )}
       </View>
     </View>
@@ -316,6 +464,30 @@ const styles = StyleSheet.create({
   fretNumbers: { flexDirection: "row", alignItems: "center", height: 22 },
   fretNumber: { width: 31, color: colors.textDim, fontSize: 9, textAlign: "center" },
   neckWide: { width: "100%" },
+  octaveCell: {
+    backgroundColor: "rgba(245,158,11,0.10)",
+    borderLeftWidth: 2,
+    borderRightWidth: 2,
+    borderColor: "rgba(245,158,11,0.55)",
+  },
+  inlayCell: { backgroundColor: "rgba(245,158,11,0.045)" },
+  inlayFretNumber: { color: colors.amber, fontWeight: "700" },
+  landmarkNote: { color: colors.textDim, fontWeight: "700" },
+  neckControls: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginBottom: 12 },
+  toggle: { flexDirection: "row", gap: 6 },
+  toggleOption: {
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  legend: { marginTop: 10, gap: 6 },
+  legendItem: { flexDirection: "row", alignItems: "center", gap: 8 },
+  legendDot: { width: 14, height: 14, borderRadius: 7 },
+  legendSwatch: { width: 14, height: 14, borderRadius: 3 },
+  legendText: { color: colors.textDim, fontSize: 11 },
+  octaveFretNumber: { fontWeight: "900", fontSize: 12 },
   fretRowWide: { height: 40 },
   fretCellWide: {
     flex: 1,
