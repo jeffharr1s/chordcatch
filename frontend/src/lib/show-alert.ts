@@ -1,0 +1,11 @@
+import { Alert, Platform } from "react-native";
+
+// React Native Web's Alert.alert does nothing, which made backend errors
+// invisible on the computer. Fall back to the browser's own alert box there.
+export function showAlert(title: string, message: string): void {
+  if (Platform.OS === "web") {
+    window.alert(`${title}\n\n${message}`);
+  } else {
+    Alert.alert(title, message);
+  }
+}

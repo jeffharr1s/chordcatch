@@ -16,6 +16,8 @@ import { ModeToggle, type RecordMode } from "@/src/components/ModeToggle";
 import { RecordButton } from "@/src/components/RecordButton";
 import { Waveform } from "@/src/components/Waveform";
 import { api, colors, type Session } from "@/src/lib/api";
+import { startRecordingSession } from "@/src/lib/session-start";
+import { showAlert } from "@/src/lib/show-alert";
 import { storage } from "@/src/utils/storage";
 
 const BG_IMAGE =
@@ -53,11 +55,16 @@ export default function Home() {
   };
 
   const startSession = async () => {
-    try {
-      const session = await api.createSession();
-      router.push({ pathname: "/record", params: { id: session.id, mode } });
-    } catch (e) {
-      console.warn("create session failed", e);
+    const result = await startRecordingSession(
+      mode,
+      () => api.createSession(),
+      process.env.EXPO_PUBLIC_BACKEND_URL,
+    );
+    if (result.ok) {
+      router.push(result.route);
+    } else {
+      console.warn("create session failed", result.message);
+      showAlert(result.title, result.message);
     }
   };
 

@@ -12,15 +12,17 @@ import Animated, {
 
 import { colors } from "@/src/lib/api";
 
-type Props = { active: boolean };
+// compact: a short strip that sits beside the top-bar record button.
+type Props = { active: boolean; compact?: boolean };
 
 const BARS = 28;
 
-function Bar({ index, active }: { index: number; active: boolean }) {
-  const h = useSharedValue(8);
+function Bar({ index, active, scale }: { index: number; active: boolean; scale: number }) {
+  const rest = 8 * scale;
+  const h = useSharedValue(rest);
   useEffect(() => {
     if (active) {
-      const peak = 14 + Math.random() * 46;
+      const peak = (14 + Math.random() * 46) * scale;
       h.value = withDelay(
         index * 30,
         withRepeat(
@@ -34,10 +36,10 @@ function Bar({ index, active }: { index: number; active: boolean }) {
       );
     } else {
       cancelAnimation(h);
-      h.value = withTiming(8, { duration: 250 });
+      h.value = withTiming(rest, { duration: 250 });
     }
     return () => cancelAnimation(h);
-  }, [active, index, h]);
+  }, [active, index, h, rest, scale]);
 
   const style = useAnimatedStyle(() => ({ height: h.value }));
   // Alternate color: red on outer bars, amber in the middle
@@ -55,11 +57,12 @@ function Bar({ index, active }: { index: number; active: boolean }) {
   );
 }
 
-export function Waveform({ active }: Props) {
+export function Waveform({ active, compact }: Props) {
+  const scale = compact ? 0.5 : 1;
   return (
-    <View style={styles.wrap} testID="waveform">
+    <View style={[styles.wrap, compact && styles.wrapCompact]} testID="waveform">
       {Array.from({ length: BARS }).map((_, i) => (
-        <Bar key={i} index={i} active={active} />
+        <Bar key={i} index={i} active={active} scale={scale} />
       ))}
     </View>
   );
@@ -73,5 +76,6 @@ const styles = StyleSheet.create({
     height: 60,
     gap: 4,
   },
+  wrapCompact: { height: 34, gap: 3 },
   bar: { width: 3, borderRadius: 2 },
 });

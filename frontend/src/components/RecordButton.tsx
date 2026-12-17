@@ -67,9 +67,16 @@ export function RecordButton({ recording, onPress, disabled, label }: Props) {
         )}
       </Pressable>
       {label ? (
-        <Text style={styles.label} testID="record-button-label">
-          {label}
-        </Text>
+        <Pressable
+          accessibilityRole="button"
+          disabled={disabled}
+          onPress={onPress}
+          hitSlop={8}
+        >
+          <Text style={styles.label} testID="record-button-label">
+            {label}
+          </Text>
+        </Pressable>
       ) : null}
     </View>
   );
