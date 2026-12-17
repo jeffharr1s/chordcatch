@@ -221,6 +221,40 @@ def acrcloud_identify(file_path: str) -> Optional[Dict[str, Any]]:
 
 
 # ---------- Whisper ----------
+# On music or silence Whisper "hears" text from the video captions it was
+# trained on. Any sentence matching one of these is dropped. Add new ones
+# here as they show up in recordings.
+PHANTOM_PHRASES = re.compile(
+    r"|".join([
+        r"\bthanks? (you )?(so much )?for watching\b",
+        r"\blike,? (and )?subscribe\b",
+        r"\bshare,? and subscribe\b",
+        r"\bsubscribe to (my|our|the) channel\b",
+        r"\bif you find (this|the) video useful\b",
+        r"\bsee you (in the )?next (video|time)\b",
+        r"\bskip translation\b",
+        r"\bback to this video\b",
+        r"\bsubtitles? by\b",
+        r"\btranscri(bed|ption) by\b",
+        r"\bamara\.org\b",
+    ]),
+    re.IGNORECASE,
+)
+# Japanese, Chinese and Korean letters: never real lyrics now that Whisper
+# is told the audio is English, so they are always invented.
+CJK_CHARS = re.compile(r"[\u1100-\u11ff\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]")
+
+
+def strip_phantom_phrases(text: str) -> str:
+    """Remove sentences Whisper invented rather than heard."""
+    sentences = re.split(r"(?<=[.!?\u3002\uff01\uff1f])\s+", text.strip())
+    kept = [
+        s for s in sentences
+        if s and not PHANTOM_PHRASES.search(s) and not CJK_CHARS.search(s)
+    ]
+    return " ".join(kept)
+
+
 async def whisper_transcribe(file_path: str) -> str:
     if not OPENAI_API_KEY:
         return ""
@@ -235,7 +269,7 @@ async def whisper_transcribe(file_path: str) -> str:
                 # sometimes writes music as Korean/Japanese text.
                 language="en",
             )
-        return (getattr(result, "text", None) or "").strip()
+        return strip_phantom_phrases(getattr(result, "text", None) or "")
     except Exception as e:  # noqa: BLE001
         logger.warning("Whisper transcription failed: %s", e)
         return ""
