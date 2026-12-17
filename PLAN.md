@@ -45,6 +45,9 @@ Items 1–3 start after it's verified and merged.
 - [ ] **0.3 Fretboard markers, chord tones, intervals, more scales** (branch `feat/fretboard-markers-chord-tones`).
   - *Test:* open a saved session on a computer. **Pass:** frets 3/5/7/9/15/17/19/21 have amber numbers; 12 shows a highlighted band and "12 ••"; the row under the numbers reads G A B C# E G A B C#; "Chord tones (arpeggio)" shows only the current chord's notes (e.g. Bm → B, D, F#); "Intervals" switches dots to R/b3/5…; Mixolydian and Dorian buttons exist; the legend is under the neck. **Broken:** wrong notes (e.g. Bm shows a C), a switch that does nothing, or a layout overflowing the panel.
 
+- [ ] **0.4 Lyrics in the right language (bug).** Whisper is called with no language, so it guesses per 10-second clip and sometimes writes Korean/Japanese (e.g. "시청해주셔서 감사합니다", "thank you for watching"). Fix: pass `language="en"` to Whisper.
+  - *Test:* record 60 s of an English song. **Pass:** every new lyric line is English (Latin letters). **Broken:** any Korean/Japanese/Chinese characters appear in new lyrics. Wrong-but-English words are a separate known limitation (backlog B8), not a failure of this item.
+
 ### 1. One recording mode + keyboard shortcuts
 - [ ] Remove the Identify/AI Listen choice; always try song recognition when it's configured. Space = start/stop, N = new song, M = mark moment (marker stored; playback of markers comes with item 5).
   - *Test:* write before code.
