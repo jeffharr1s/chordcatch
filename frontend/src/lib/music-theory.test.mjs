@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  chordTones,
   findCurrentChartIndex,
+  intervalLabel,
   getChartProgression,
   getNextChartChord,
   getScaleNotes,
@@ -42,4 +44,29 @@ test("finds where the detected chord sits in the progression, ignoring extension
   assert.equal(findCurrentChartIndex(progression, "A"), 0);
   assert.equal(findCurrentChartIndex(progression, "Am"), -1);
   assert.equal(findCurrentChartIndex(progression, null), -1);
+});
+test("chord tones spell the notes of common chord types with their roles", () => {
+  assert.deepEqual(chordTones("A7"), [
+    { note: "A", role: "R" }, { note: "C#", role: "3" }, { note: "E", role: "5" }, { note: "G", role: "b7" },
+  ]);
+  assert.deepEqual(chordTones("Bm").map((t) => t.note), ["B", "D", "F#"]);
+  assert.deepEqual(chordTones("Cmaj7").map((t) => t.role), ["R", "3", "5", "7"]);
+  assert.deepEqual(chordTones("Am7").map((t) => t.role), ["R", "b3", "5", "b7"]);
+  assert.deepEqual(chordTones("Bdim").map((t) => t.note), ["B", "D", "F"]);
+  assert.deepEqual(chordTones("Dsus4").map((t) => t.note), ["D", "G", "A"]);
+  assert.deepEqual(chordTones("G/B").map((t) => t.note), ["G", "B", "D"]);
+  assert.deepEqual(chordTones("Tm"), []);
+  assert.deepEqual(chordTones(null), []);
+});
+
+test("interval labels name each note's role relative to a root", () => {
+  assert.equal(intervalLabel("A", "A"), "R");
+  assert.equal(intervalLabel("A", "C#"), "3");
+  assert.equal(intervalLabel("A", "C"), "b3");
+  assert.equal(intervalLabel("A", "G"), "b7");
+  assert.equal(intervalLabel("G", "D"), "5");
+});
+
+test("Mixolydian is available for blues and rock over dominant 7th chords", () => {
+  assert.deepEqual(getScaleNotes("A", "mixolydian"), ["A", "B", "C#", "D", "E", "F#", "G"]);
 });
