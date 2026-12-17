@@ -77,20 +77,28 @@ export function getChartProgression(sections: ChordSection[]): string[] {
   return progression;
 }
 
-export function getNextChartChord(
+// Index of the first chart chord matching the detected chord's root and quality
+// (extensions like 7 are ignored, since audio detection only reports triads), or -1.
+export function findCurrentChartIndex(
   progression: string[],
   currentChord: string | null | undefined,
-): string | null {
+): number {
   const parsedCurrent = parseChord(currentChord);
-  if (!parsedCurrent) return null;
-
-  const currentIndex = progression.findIndex((chord) => {
+  if (!parsedCurrent) return -1;
+  return progression.findIndex((chord) => {
     const parsedChartChord = parseChord(chord);
     return (
       parsedChartChord?.rootIndex === parsedCurrent.rootIndex &&
       parsedChartChord.minor === parsedCurrent.minor
     );
   });
+}
+
+export function getNextChartChord(
+  progression: string[],
+  currentChord: string | null | undefined,
+): string | null {
+  const currentIndex = findCurrentChartIndex(progression, currentChord);
   return currentIndex >= 0 ? progression[currentIndex + 1] ?? null : null;
 }
 

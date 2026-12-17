@@ -22,12 +22,15 @@ import {
 
 import { ChordLyricView } from "@/src/components/ChordLyricView";
 import { ChordInsights } from "@/src/components/ChordInsights";
+import { SongPanels } from "@/src/components/SongPanels";
 import { TopRecordButton } from "@/src/components/TopRecordButton";
 import { Waveform } from "@/src/components/Waveform";
 import { api, colors, type Song } from "@/src/lib/api";
+import { goBack } from "@/src/lib/navigation";
 import { clipQueue } from "@/src/lib/persistent-clip-queue";
 import { prepareToLeaveRecording, recoverRecording } from "@/src/lib/recording-recovery";
 import { reconcileSong } from "@/src/lib/song-updates";
+import { initialCaptureUri } from "@/src/lib/web-capture";
 
 // Length of each rolling audio chunk (ms). Short enough for fast feedback,
 // long enough for Whisper / ACRCloud to have a chance.
@@ -60,7 +63,7 @@ export default function RecordScreen() {
   const [transitioning, setTransitioning] = useState(false);
   const [recordingError, setRecordingError] = useState<string | null>(null);
   const [captureOwned, setCaptureOwned] = useState(false);
-  const unsupported = Platform.OS === "web";
+  const isWeb = Platform.OS === "web";
   const [newSongArmed, setNewSongArmed] = useState(false);
 
   // refs so async callbacks see latest values
@@ -90,7 +93,6 @@ export default function RecordScreen() {
   }, [songs]);
 
   useEffect(() => {
-    if (unsupported) return;
     const unsubscribeQueue = clipQueue.subscribe((snapshot) => {
       setQueuePending(snapshot.pending);
     });
@@ -115,19 +117,20 @@ export default function RecordScreen() {
       unsubscribeResults();
       unsubscribeRecovery();
     };
-  }, [sessionId, unsupported]);
+  }, [sessionId]);
 
   // Setup permissions / audio mode
   useEffect(() => {
-    if (unsupported) return;
     (async () => {
       try {
         const perm = await requestRecordingPermissionsAsync();
         if (!perm.granted) {
           setPermError(
-            perm.canAskAgain
-              ? "Microphone access is required to capture audio."
-              : "Microphone permission was denied. Enable it in Settings.",
+            isWeb
+              ? "Microphone blocked. Click the icon at the left of the address bar, allow the microphone, then reload."
+              : perm.canAskAgain
+                ? "Microphone access is required to capture audio."
+                : "Microphone permission was denied. Enable it in Settings.",
           );
           return;
         }
@@ -139,7 +142,7 @@ export default function RecordScreen() {
         console.warn("audio mode error", e);
       }
     })();
-  }, [unsupported]);
+  }, [isWeb]);
 
   // Elapsed timer
   useEffect(() => {
@@ -162,9 +165,8 @@ export default function RecordScreen() {
   const startNew = useCallback(async () => {
     await recorder.prepareToRecordAsync();
     if (!mountedRef.current) return;
-    const uri = recorder.uri;
-    if (!uri) throw new Error("The recorder did not provide a clip file.");
     const id = Crypto.randomUUID();
+    const uri = initialCaptureUri(recorder.uri, id, isWeb);
     await clipQueue.beginCapture({ id, sessionId, uri, mode, newSong: false });
     if (!mountedRef.current) {
       await clipQueue.discardUnstartedCapture(id);
@@ -173,7 +175,7 @@ export default function RecordScreen() {
     activeClipRef.current = id;
     setCaptureOwned(true);
     recorder.record();
-  }, [mode, recorder, sessionId]);
+  }, [isWeb, mode, recorder, sessionId]);
 
   // Rolling chunk loop: while recording, every CHUNK_MS we stop, upload, restart.
   const startChunkLoop = useCallback(async () => {
@@ -345,27 +347,18 @@ export default function RecordScreen() {
       <View style={styles.topBar}>
         <Pressable
           testID="back-button"
-          onPress={() => router.back()}
+          onPress={() => goBack(router, "/")}
           style={styles.iconBtn}
         >
           <Feather name="chevron-left" size={22} color={colors.text} />
         </Pressable>
-        <View style={styles.topBarMid}>
-          <Text style={styles.mode}>
-            MODE · {mode === "identify" ? "IDENTIFY" : "AI LISTEN"}
-          </Text>
+        {/* One slim bar: status on the left, controls on the right. Everything
+            below it is lyrics + guitar info. */}
+        <View style={styles.topBarStatus}>
+          <Text style={styles.mode}>{mode === "identify" ? "IDENTIFY" : "AI LISTEN"}</Text>
           <Text style={styles.elapsed}>{fmtTime(elapsed)}</Text>
         </View>
-        <TopRecordButton
-          recording={recording}
-          busy={uploading || queuePending > 0}
-          onPress={handleStart}
-          disabled={!!permError || (!recording && !!recordingError) || transitioning}
-        />
-      </View>
-
-      {!unsupported && recording ? (
-        <View style={styles.topControls}>
+        {recording ? (
           <Pressable
             testID="new-song-button"
             onPress={handleNewSong}
@@ -374,31 +367,24 @@ export default function RecordScreen() {
           >
             <Feather
               name={newSongArmed ? "check" : "skip-forward"}
-              size={14}
+              size={12}
               color={colors.amber}
             />
             <Text style={styles.newSongText}>
               {newSongArmed ? "MARKED" : "NEW SONG"}
             </Text>
           </Pressable>
-        </View>
-      ) : null}
+        ) : null}
+        <Waveform active={recording} compact />
+        <TopRecordButton
+          recording={recording}
+          busy={uploading || queuePending > 0}
+          onPress={handleStart}
+          disabled={!!permError || (!recording && !!recordingError) || transitioning}
+        />
+      </View>
 
-      {unsupported ? (
-        <View style={styles.unsupported}>
-          <Feather name="smartphone" size={32} color={colors.amber} />
-          <Text style={styles.unsupportedTitle}>Use on your phone</Text>
-          <Text style={styles.unsupportedSub}>
-            Recording uses native microphone APIs. Open ChordCatch in Expo Go on
-            your Android or iOS device to capture audio.
-          </Text>
-        </View>
-      ) : (
-        <>
-          <View style={styles.waveWrap}>
-            <Waveform active={recording} />
-          </View>
-
+      <>
           <ScrollView
             ref={scrollRef}
             style={styles.scroll}
@@ -457,17 +443,22 @@ export default function RecordScreen() {
                     </View>
                   </View>
 
-                  <ChordInsights
-                    keyGuess={song.key_guess}
-                    currentChord={song.current_chord}
-                    bpm={song.bpm}
-                    chart={song.chart}
-                  />
-
-                  <ChordLyricView
-                    sections={song.chart}
-                    rawLyrics={song.raw_lyrics}
-                    refinementLevel={song.refinement_level}
+                  <SongPanels
+                    lyrics={
+                      <ChordLyricView
+                        sections={song.chart}
+                        rawLyrics={song.raw_lyrics}
+                        refinementLevel={song.refinement_level}
+                      />
+                    }
+                    guitar={
+                      <ChordInsights
+                        keyGuess={song.key_guess}
+                        currentChord={song.current_chord}
+                        bpm={song.bpm}
+                        chart={song.chart}
+                      />
+                    }
                   />
 
                   {song === currentSong && (
@@ -513,8 +504,7 @@ export default function RecordScreen() {
               )}
             </View>
           ) : null}
-        </>
-      )}
+      </>
     </SafeAreaView>
   );
 }
@@ -524,10 +514,13 @@ const styles = StyleSheet.create({
   topBar: {
     flexDirection: "row",
     alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    gap: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+    borderBottomWidth: 1,
+    borderColor: colors.border,
   },
-  topBarMid: { flex: 1, alignItems: "center" },
+  topBarStatus: { flex: 1, flexDirection: "row", alignItems: "baseline", gap: 10 },
   mode: {
     color: colors.amber,
     fontSize: 11,
@@ -536,9 +529,8 @@ const styles = StyleSheet.create({
   },
   elapsed: {
     color: colors.text,
-    fontSize: 22,
+    fontSize: 15,
     fontWeight: "700",
-    marginTop: 4,
     fontVariant: ["tabular-nums"],
   },
   iconBtn: {
@@ -551,12 +543,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  waveWrap: {
-    paddingHorizontal: 16,
-    paddingVertical: 6,
-  },
+
   scroll: { flex: 1 },
-  scrollContent: { padding: 18, paddingTop: 10 },
+  scrollContent: { padding: 12, paddingTop: 8 },
   placeholder: {
     marginTop: 30,
     padding: 22,
@@ -578,8 +567,8 @@ const styles = StyleSheet.create({
   },
   songCard: {
     backgroundColor: colors.elevated,
-    borderRadius: 22,
-    padding: 18,
+    borderRadius: 16,
+    padding: 12,
     borderWidth: 1,
     borderColor: colors.border,
     marginBottom: 16,
@@ -589,8 +578,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
   },
-  songTitle: { color: colors.text, fontSize: 18, fontWeight: "800" },
-  songMeta: { color: colors.textDim, fontSize: 12, marginTop: 4 },
+  songTitle: { color: colors.text, fontSize: 15, fontWeight: "800" },
+  songMeta: { color: colors.textDim, fontSize: 11, marginTop: 2 },
   keyBadge: {
     paddingHorizontal: 10,
     paddingVertical: 6,
@@ -631,20 +620,13 @@ const styles = StyleSheet.create({
     right: 16,
     alignItems: "center",
   },
-  topControls: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    paddingHorizontal: 16,
-    paddingTop: 2,
-    paddingBottom: 6,
-  },
+
   newSongBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-    paddingVertical: 10,
-    paddingHorizontal: 18,
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
     borderRadius: 999,
     backgroundColor: "rgba(245,158,11,0.10)",
     borderWidth: 1,
@@ -656,7 +638,7 @@ const styles = StyleSheet.create({
   },
   newSongText: {
     color: colors.amber,
-    fontSize: 12,
+    fontSize: 10,
     fontWeight: "800",
     letterSpacing: 1.5,
   },
@@ -666,24 +648,5 @@ const styles = StyleSheet.create({
     marginBottom: 12,
     textAlign: "center",
     paddingHorizontal: 24,
-  },
-  unsupported: {
-    flex: 1,
-    padding: 36,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 12,
-  },
-  unsupportedTitle: {
-    color: colors.text,
-    fontSize: 18,
-    fontWeight: "700",
-    marginTop: 4,
-  },
-  unsupportedSub: {
-    color: colors.textDim,
-    textAlign: "center",
-    fontSize: 13,
-    lineHeight: 20,
   },
 });

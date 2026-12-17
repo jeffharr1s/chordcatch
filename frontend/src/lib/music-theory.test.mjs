@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  findCurrentChartIndex,
   getChartProgression,
   getNextChartChord,
   getScaleNotes,
@@ -33,4 +34,12 @@ test("extracts a clean chart progression and collapses repeated adjacent chords"
   assert.deepEqual(progression, ["A7", "D7", "E7", "A7"]);
   assert.equal(getNextChartChord(progression, "D"), "E7");
   assert.equal(getNextChartChord(progression, "F"), null);
+});
+
+test("finds where the detected chord sits in the progression, ignoring extensions", () => {
+  const progression = ["A7", "D7", "A7", "E7"];
+  assert.equal(findCurrentChartIndex(progression, "D"), 1);
+  assert.equal(findCurrentChartIndex(progression, "A"), 0);
+  assert.equal(findCurrentChartIndex(progression, "Am"), -1);
+  assert.equal(findCurrentChartIndex(progression, null), -1);
 });

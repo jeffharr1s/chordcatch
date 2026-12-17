@@ -66,6 +66,18 @@ async function json<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
+// Browser recordings live in memory at blob: URLs; native ones are file paths.
+export function isBrowserRecording(uri: string): boolean {
+  return uri.startsWith("blob:");
+}
+
+// The backend picks the file extension from the upload's filename, and
+// Whisper uses it to decode the audio, so it must match what the browser recorded.
+export function clipFilename(mimeType: string): string {
+  const ext = mimeType.includes("mp4") ? "mp4" : "webm";
+  return `clip-${Date.now()}.${ext}`;
+}
+
 let clipProtocolVerified = false;
 
 async function ensureClipUploadProtocol(): Promise<void> {
@@ -84,12 +96,21 @@ async function ensureClipUploadProtocol(): Promise<void> {
 
 export const api = {
   async createSession(name?: string): Promise<Session> {
-    const res = await fetch(`${BASE}/api/sessions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name }),
+    return requestWithTimeout(
+      `${BASE}/api/sessions`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      },
+      15000,
+      json<Session>,
+    ).catch((e: unknown) => {
+      if (e instanceof Error && e.name === "AbortError") {
+        throw new Error("The backend did not respond within 15 seconds.");
+      }
+      throw e;
     });
-    return json<Session>(res);
   },
   async listSessions(): Promise<Session[]> {
     const res = await fetch(`${BASE}/api/sessions`);
@@ -111,13 +132,18 @@ export const api = {
   ): Promise<ClipResult> {
     await ensureClipUploadProtocol();
     const form = new FormData();
-    const name = `clip-${Date.now()}.m4a`;
-    // React Native FormData file shape
-    form.append("audio", {
-      uri: fileUri,
-      name,
-      type: "audio/m4a",
-    } as any);
+    if (isBrowserRecording(fileUri)) {
+      // Browser: read the in-memory recording and send it as a real file.
+      const blob = await (await fetch(fileUri)).blob();
+      form.append("audio", blob, clipFilename(blob.type));
+    } else {
+      // React Native FormData file shape
+      form.append("audio", {
+        uri: fileUri,
+        name: `clip-${Date.now()}.m4a`,
+        type: "audio/m4a",
+      } as any);
+    }
     form.append("mode", mode);
     form.append("new_song", newSong ? "true" : "false");
     form.append("clip_id", clipId);

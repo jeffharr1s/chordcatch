@@ -1,7 +1,6 @@
 import React, { useCallback, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,10 +16,13 @@ import * as Sharing from "expo-sharing";
 
 import { ChordLyricView } from "@/src/components/ChordLyricView";
 import { ChordInsights } from "@/src/components/ChordInsights";
+import { SongPanels } from "@/src/components/SongPanels";
 import { ClipPlayer } from "@/src/components/ClipPlayer";
 import { ShareChartButton } from "@/src/components/ShareChartButton";
 import { api, colors, type Session, type Song } from "@/src/lib/api";
 import { downloadPdf } from "@/src/lib/file-sharing";
+import { goBack } from "@/src/lib/navigation";
+import { showAlert } from "@/src/lib/show-alert";
 
 export default function SessionDetail() {
   const router = useRouter();
@@ -79,7 +81,7 @@ export default function SessionDetail() {
       }
     } catch (e) {
       console.warn("setlist export failed", e);
-      Alert.alert("Setlist export failed", e instanceof Error ? e.message : "Please try again.");
+      showAlert("Setlist export failed", e instanceof Error ? e.message : "Please try again.");
     } finally {
       setExporting(false);
     }
@@ -91,7 +93,7 @@ export default function SessionDetail() {
       <View style={styles.header}>
         <Pressable
           testID="session-back"
-          onPress={() => router.back()}
+          onPress={() => goBack(router, "/sessions")}
           style={styles.iconBtn}
         >
           <Feather name="chevron-left" size={22} color={colors.text} />
@@ -155,16 +157,22 @@ export default function SessionDetail() {
                   </Text>
                 </View>
               </View>
-              <ChordInsights
-                keyGuess={song.key_guess}
-                currentChord={song.current_chord}
-                bpm={song.bpm}
-                chart={song.chart}
-              />
-              <ChordLyricView
-                sections={song.chart}
-                rawLyrics={song.raw_lyrics}
-                refinementLevel={song.refinement_level}
+              <SongPanels
+                lyrics={
+                  <ChordLyricView
+                    sections={song.chart}
+                    rawLyrics={song.raw_lyrics}
+                    refinementLevel={song.refinement_level}
+                  />
+                }
+                guitar={
+                  <ChordInsights
+                    keyGuess={song.key_guess}
+                    currentChord={song.current_chord}
+                    bpm={song.bpm}
+                    chart={song.chart}
+                  />
+                }
               />
               <ClipPlayer
                 clipUrls={song.clip_urls}
