@@ -5234,10 +5234,10 @@ react-native-safe-area-context@~5.11.1:
     react-freeze "^1.0.0"
     warn-once "^0.1.0"
 
-react-native-view-shot@6.1.1:
-  version "6.1.1"
-  resolved "https://registry.yarnpkg.com/react-native-view-shot/-/react-native-view-shot-6.1.1.tgz#c4f2b1a1d4847c5f465363c60f68c80478275dc1"
-  integrity sha512-eMoNXNgADlcMT5mbquHqueE55bUuJA6vpUj650ZiresuorgdRrhDCfaxI2QGL6TN1UT+76EgQMjDO6Vx/H0ZLA==
+react-native-view-shot@6.4.0:
+  version "6.4.0"
+  resolved "https://registry.yarnpkg.com/react-native-view-shot/-/react-native-view-shot-6.4.0.tgz#343411ba563268cc8a93037c5d7f3d395299db45"
+  integrity sha512-sogsdM4ZdW7CRJOpe6ykLC+qH3mw+2RhYk1+8K9dbY9JKAaYOcmsFKD6O5OlNLc5HdDntr2yoBmR0Ircw1Mjiw==
 
 react-native-web@0.21.4:
   version "0.21.4"
