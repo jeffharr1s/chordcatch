@@ -6,7 +6,7 @@ Ordered list. Each item becomes one or more small PRs following the workflow in
 
 **Order:** 1 → 2 → 3 → 8 → 9 → 4 → 5 → 6 → 7 → 10 → 11
 (The user asked for 8–11 before 4–7. 10 needs 6's separate track of your
-playing, and 11 needs 4's song recognition, so they come after. **Pending the user's OK.**)
+playing, and 11 needs 4's song recognition, so they come after. Approved 2026-12-17.)
 
 ## Now: quick wins
 
