@@ -30,7 +30,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 ## Current status
 
-**Waiting on:** human live check of item 0.4 (lyrics in English).
+**Waiting on:** human live check of item 0.5 (no invented phrases).
 Items 1–3 start after it's verified and merged.
 
 ## Items
@@ -45,11 +45,11 @@ Items 1–3 start after it's verified and merged.
 - [x] **0.3 Fretboard markers, chord tones, intervals, more scales** (branch `feat/fretboard-markers-chord-tones`).
   - *Test:* open a saved session on a computer. **Pass:** frets 3/5/7/9/15/17/19/21 have amber numbers; 12 shows a highlighted band and "12 ••"; the row under the numbers reads G A B C# E G A B C#; "Chord tones (arpeggio)" shows only the current chord's notes (e.g. Bm → B, D, F#); "Intervals" switches dots to R/b3/5…; Mixolydian and Dorian buttons exist; the legend is under the neck. **Broken:** wrong notes (e.g. Bm shows a C), a switch that does nothing, or a layout overflowing the panel.
 
-- [ ] **0.4 Lyrics in the right language (bug).** Whisper is called with no language, so it guesses per 10-second clip and sometimes writes Korean/Japanese (e.g. "시청해주셔서 감사합니다", "thank you for watching"). Fix: pass `language="en"` to Whisper.
+- [x] **0.4 Lyrics in the right language (bug).** Whisper is called with no language, so it guesses per 10-second clip and sometimes writes Korean/Japanese (e.g. "시청해주셔서 감사합니다", "thank you for watching"). Fix: pass `language="en"` to Whisper.
   - *Test:* record 60 s of an English song. **Pass:** every new lyric line is English (Latin letters). **Broken:** any Korean/Japanese/Chinese characters appear in new lyrics. Wrong-but-English words are a separate known limitation (backlog B8), not a failure of this item.
 
 - [ ] **0.5 Filter Whisper's invented phrases.** On music or silence Whisper makes up caption-style text ("thanks for watching", "subscribe…", "skip translation… back to this video"). Drop known phrases before they reach the lyrics or chart.
-  - *Test:* write before code.
+  - *Test:* start a NEW recording, play 60 s of an English song with a quiet intro or gap. Pass = no "thank you for watching", "like/share/subscribe", "skip translation" or similar lines appear; real sung lines still appear.
 
 ### 1. One recording mode + keyboard shortcuts
 - [ ] Remove the Identify/AI Listen choice; always try song recognition when it's configured. Space = start/stop, N = new song, M = mark moment (marker stored; playback of markers comes with item 5).
@@ -82,3 +82,4 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 | 0.1 | 2026-12-17 | Verified (CI green + human OK of order) | PR #35 |
 | 0.2 | 2026-12-17 | Verified (human) | Recorded from the browser; approved layout ("nearly perfect"). Merged PR #36 |
 | 0.3 | 2026-12-17 | Verified (human: "0.3 verified") | PR #38 |
+| 0.4 | 2026-12-17 | Verified (human: "0.4 verified"; 201 Whisper calls in log) | PR #39 |
