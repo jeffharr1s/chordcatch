@@ -27,18 +27,32 @@ type KeyValueStore = {
   removeItem(key: string): void;
 };
 
+// Storage can throw (privacy settings, blocked site data). A failure must
+// never stop recording: it just means "no saved mic".
 function browserStore(): KeyValueStore | null {
-  return typeof localStorage !== "undefined" ? localStorage : null;
+  try {
+    return typeof localStorage !== "undefined" ? localStorage : null;
+  } catch {
+    return null;
+  }
 }
 
 export function getMicDeviceId(store: KeyValueStore | null = browserStore()): string | null {
-  return store?.getItem(MIC_KEY) || null;
+  try {
+    return store?.getItem(MIC_KEY) || null;
+  } catch {
+    return null;
+  }
 }
 
 export function setMicDeviceId(id: string | null, store: KeyValueStore | null = browserStore()): void {
   if (!store) return;
-  if (id) store.setItem(MIC_KEY, id);
-  else store.removeItem(MIC_KEY);
+  try {
+    if (id) store.setItem(MIC_KEY, id);
+    else store.removeItem(MIC_KEY);
+  } catch {
+    // Not saved; recordings use the default mic.
+  }
 }
 
 // "ideal", not "exact": if the chosen mic is unplugged the browser uses

@@ -30,6 +30,7 @@ export default function SettingsScreen() {
         .then((devices) => {
           setOptions(micOptions(devices));
           setNeedsPermission(micNamesHidden(devices));
+          setError(null);
         })
         .catch(() => setError("Could not list microphones.")),
     [],
@@ -57,7 +58,10 @@ export default function SettingsScreen() {
     setSelected(id);
   };
 
-  const chosenMissing = selected !== null && options.length > 0 && !options.some((o) => o.id === selected);
+  // While the browser hides device ids we can't tell whether the saved mic
+  // is connected, so don't warn.
+  const chosenMissing =
+    selected !== null && !needsPermission && options.length > 0 && !options.some((o) => o.id === selected);
 
   return (
     <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
