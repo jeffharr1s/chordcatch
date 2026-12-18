@@ -59,9 +59,9 @@ Items 1–3 start after it's verified and merged.
   - *Test:* start a NEW recording, play 60 s of an English song with steady vocals. **Pass:** a new lyric line appears roughly every 10 s while singing continues; lines already shown never change or move; key/chord/BPM still update. **Broken:** gaps of 20 s+ with singing but no new line, earlier lines rewritten, or chords-over-words sections appearing during recording.
   - *Cost:* Whisper on every clip ≈ $0.36 per hour of recording; Claude no longer runs during recording.
 
-- [ ] **0.9b A new recording starts a new song.** Today pressing Record again in an existing session keeps adding to that session's last song (the 0.9 test landed in a song with 1,002 clips from 3 hours of earlier recordings). *Needs the human's OK on the rule.*
+- [ ] **0.9b A new recording starts a new song.** Today pressing Record again in an existing session keeps adding to that session's last song (the 0.9 test landed in a song with 1,002 clips from 3 hours of earlier recordings). The New song button still splits songs within one recording. *Rule approved 2026-12-18.* Also the first step of song memory: one recording = one take.
 - [ ] **0.9c Key from the whole song, not one clip.** The key is worked out from each 10 s clip alone, so it jumps (last 20 clips of the 0.9 test: B, A#, Bm, D, Dm, F, Am). Accumulate across the song so the key settles. Chords per clip stay per clip.
-- [ ] **Later: song memory and naming (design check first).** After Stop, ask for the song's name. When a named song is heard again, show what was learned last time (lyrics, chords, sections), marked as "from memory" with a confidence, and swap to the raw take as soon as what's heard doesn't match. Each listen improves the saved version.
+- [ ] **Later: song memory, every listen improves the song** (phases M1-M4, design check first). See [docs/song-memory.md](./docs/song-memory.md).
 - [ ] **0.8 Start session starts recording.** Tapping Start session on the home page opens the record screen already recording.
   - *Test:* tap Start session. **Pass:** the timer runs and the stop button shows without a second click.
 
@@ -95,6 +95,8 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 - 2026-12-18: Transcribe every clip (≈ $0.36/hour Whisper) approved. No Claude rewrite while recording: raw take stays raw; chart and suggestions come from an on-demand cleanup after Stop (0.13).
 - 2026-12-18: 0.10 moved ahead of 0.8 and its design approved ("yes build 0.10 that way after 0.9 is verified").
 - 2026-12-18: Re-structure button on the record screen hidden while recording (raw take stays raw); shows after Stop.
+- 2026-12-18: A new recording always starts a new song (0.9b). Approved.
+- 2026-12-18: Song memory vision agreed (docs/song-memory.md); starts after 0.9-0.13. Raw takes are never overwritten.
 - 2026-12-18: Live lyrics from the browser's built-in speech recognition: not recommended (built for speech, poor over music, and Chrome sends audio to Google anyway). Browser-side analysis is used for chords/notes only (0.12).
 
 ## Verification results
