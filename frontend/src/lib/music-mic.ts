@@ -18,7 +18,7 @@ export function musicAudioConstraints(
 }
 
 type MediaDevicesLike = {
-  getUserMedia: (constraints: MediaStreamConstraints) => Promise<unknown>;
+  getUserMedia: (constraints?: MediaStreamConstraints) => Promise<unknown>;
 };
 
 const INSTALLED = Symbol.for("chordcatch.musicMic");
@@ -29,7 +29,7 @@ export function installMusicMic(mediaDevices: MediaDevicesLike | undefined): voi
     [INSTALLED]?: true;
   };
   if (original[INSTALLED]) return;
-  const wrapped = (constraints: MediaStreamConstraints) =>
+  const wrapped = (constraints?: MediaStreamConstraints) =>
     original.call(
       mediaDevices,
       constraints?.audio ? { ...constraints, audio: musicAudioConstraints(constraints.audio) } : constraints,

@@ -23,7 +23,14 @@ test("no audio requested stays as it was", () => {
 
 test("installMusicMic rewrites audio requests and leaves video alone", async () => {
   const seen = [];
-  const mediaDevices = { getUserMedia: async (c) => { seen.push(c); return "stream"; } };
+  // A real getUserMedia fails when called without its mediaDevices receiver.
+  const mediaDevices = {
+    async getUserMedia(c) {
+      if (this !== mediaDevices) throw new TypeError("Illegal invocation");
+      seen.push(c);
+      return "stream";
+    },
+  };
   installMusicMic(mediaDevices);
   installMusicMic(mediaDevices); // a second install must not wrap twice
 
