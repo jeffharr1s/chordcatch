@@ -18,6 +18,7 @@ import {
   requestRecordingPermissionsAsync,
   setAudioModeAsync,
   useAudioRecorder,
+  useAudioRecorderState,
 } from "expo-audio";
 
 import { ChordLyricView } from "@/src/components/ChordLyricView";
@@ -31,6 +32,7 @@ import { clipQueue } from "@/src/lib/persistent-clip-queue";
 import { prepareToLeaveRecording, recoverRecording } from "@/src/lib/recording-recovery";
 import { reconcileSong } from "@/src/lib/song-updates";
 import { initialCaptureUri } from "@/src/lib/web-capture";
+import { meterLevel } from "@/src/lib/meter";
 
 // Length of each rolling audio chunk (ms). Short enough for fast feedback,
 // long enough for Whisper / ACRCloud to have a chance.
@@ -53,7 +55,10 @@ export default function RecordScreen() {
   const recorder = useAudioRecorder({
     ...RecordingPresets.HIGH_QUALITY,
     directory: "document",
+    isMeteringEnabled: true,
   });
+  // Live input level for the waveform (polled ~12x a second).
+  const recorderState = useAudioRecorderState(recorder, 80);
   const [songs, setSongs] = useState<Song[]>([]);
   const [permError, setPermError] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
@@ -375,7 +380,7 @@ export default function RecordScreen() {
             </Text>
           </Pressable>
         ) : null}
-        <Waveform active={recording} compact />
+        <Waveform active={recording} compact level={meterLevel(recorderState.metering)} />
         <TopRecordButton
           recording={recording}
           busy={uploading || queuePending > 0}
