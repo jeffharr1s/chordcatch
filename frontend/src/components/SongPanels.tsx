@@ -9,18 +9,21 @@ export function useWideLayout(): boolean {
 }
 
 type Props = {
+  header: React.ReactNode; // song name + key/BPM
   lyrics: React.ReactNode;
   guitar: React.ReactNode;
 };
 
 // Computer: lyrics on the left, guitar info on the right, like two windows.
 // The guitar panel stays pinned in view while long lyrics scroll past.
-// Phone: stacked, guitar info first, as before.
-export function SongPanels({ lyrics, guitar }: Props) {
+// The song header sits above the lyrics so the guitar panel gets the full height.
+// Phone: stacked, header then guitar info first, as before.
+export function SongPanels({ header, lyrics, guitar }: Props) {
   const wide = useWideLayout();
   if (!wide) {
     return (
       <>
+        {header}
         {guitar}
         {lyrics}
       </>
@@ -28,15 +31,24 @@ export function SongPanels({ lyrics, guitar }: Props) {
   }
   return (
     <View style={styles.row}>
-      <View style={styles.lyricsPane}>{lyrics}</View>
+      <View style={styles.lyricsPane}>
+        {header}
+        {lyrics}
+      </View>
       <View style={[styles.guitarPane, stickyOnWeb]}>{guitar}</View>
     </View>
   );
 }
 
-// CSS sticky is web-only; React Native's style types don't include it.
+// Web-only CSS that React Native's style types don't include. If the panel is
+// ever taller than the window, it scrolls by itself instead of being cut off.
 const stickyOnWeb =
-  Platform.OS === "web" ? ({ position: "sticky", top: 0 } as unknown as ViewStyle) : null;
+  Platform.OS === "web" ? ({
+        position: "sticky",
+        top: 0,
+        maxHeight: "calc(100vh - 64px)",
+        overflowY: "auto",
+      } as unknown as ViewStyle) : null;
 
 const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "flex-start", gap: 24 },
