@@ -30,7 +30,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 ## Current status
 
-**Waiting on:** human live check of item 0.7 (microphone picker).
+**Waiting on:** nothing. Next: decide whether to transcribe every clip (item 7 cost question), then 0.8.
 Items 1–3 start after it's verified and merged.
 
 ## Items
@@ -63,7 +63,7 @@ Items 1–3 start after it's verified and merged.
   - *Test:* write before code.
 
 ### 2. Microphone picker (item 0.7, right after 0.6)
-- [ ] Settings screen with a microphone list (USB mic, webcam, audio interface); the choice is remembered and used for every recording.
+- [x] Settings screen with a microphone list (USB mic, webcam, audio interface); the choice is remembered and used for every recording.
   - *Test:* open Settings, pick the USB mic, start a recording, tap the mic and watch the waveform jump. **Pass:** the waveform reacts to the chosen mic, and the choice is still selected after F5.
 
 ### 3. Fretboard with character
@@ -92,3 +92,4 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 | 0.4 | 2026-12-17 | Verified (human: "0.4 verified"; 201 Whisper calls in log) | PR #39 |
 | 0.5 | 2026-12-17 | Verified (human: no junk phrases; saved lyrics checked: real lines kept) | PR #41. Merged before reading bot comments (process slip); follow-ups in B9 |
 | 0.6 | 2026-12-17 | Verified (human: "0.6 verified") | PR #42; two review fixes applied before merge, two comments declined with reasons |
+| 0.7 | 2026-12-18 | Verified (human: works; waveform now reacts to the real mic) | PR #43. Waveform was decorative; made it a real level meter for this check. 3 review fixes + README; 3 comments skipped (rare timing / cross-tab), 1 wrong (based on stale README) |

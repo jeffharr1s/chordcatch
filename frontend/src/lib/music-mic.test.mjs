@@ -69,6 +69,16 @@ test("the chosen mic is saved, read back, and cleared", () => {
   assert.equal(getMicDeviceId(store), null);
 });
 
+test("blocked storage means no chosen mic instead of an error", () => {
+  const blocked = {
+    getItem() { throw new Error("SecurityError"); },
+    setItem() { throw new Error("SecurityError"); },
+    removeItem() { throw new Error("SecurityError"); },
+  };
+  assert.equal(getMicDeviceId(blocked), null);
+  setMicDeviceId("usb-mic", blocked); // must not throw
+});
+
 test("no storage (native app) means no chosen mic", () => {
   assert.equal(getMicDeviceId(null), null);
   setMicDeviceId("usb-mic", null); // must not throw
