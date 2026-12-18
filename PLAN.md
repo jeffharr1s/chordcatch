@@ -30,7 +30,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 ## Current status
 
-**Waiting on:** human live check of item 0.6 (mic hears music, not a phone call).
+**Waiting on:** human live check of item 0.7 (microphone picker).
 Items 1–3 start after it's verified and merged.
 
 ## Items
@@ -52,7 +52,7 @@ Items 1–3 start after it's verified and merged.
   - *Test:* start a NEW recording, play 60 s of an English song with a quiet intro or gap. Pass = no "thank you for watching", "like/share/subscribe", "skip translation" or similar lines appear; real sung lines still appear.
   - *Follow-up (backlog B9):* review bots found gaps: "Don't forget to subscribe" / "Subscribe for more" still pass; CJK text with no punctuation before a real lyric takes the lyric with it.
 
-- [ ] **0.6 Mic hears music, not a phone call.** The browser opens the mic with echo cancellation, noise suppression and auto gain on (built for voice calls); they squash music. Turn all three off for ChordCatch's mic on web.
+- [x] **0.6 Mic hears music, not a phone call.** The browser opens the mic with echo cancellation, noise suppression and auto gain on (built for voice calls); they squash music. Turn all three off for ChordCatch's mic on web.
   - *Test:* F5, start a NEW recording, play 60 s of an English song at normal volume. **Pass:** the waveform moves steadily with the music (not pumping to near-flat), and the lyrics catch more real lines than the last test. **Broken:** recording fails to start, or no lyrics at all.
 
 - [ ] **0.8 Start session starts recording.** Tapping Start session on the home page opens the record screen already recording.
@@ -91,3 +91,4 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 | 0.3 | 2026-12-17 | Verified (human: "0.3 verified") | PR #38 |
 | 0.4 | 2026-12-17 | Verified (human: "0.4 verified"; 201 Whisper calls in log) | PR #39 |
 | 0.5 | 2026-12-17 | Verified (human: no junk phrases; saved lyrics checked: real lines kept) | PR #41. Merged before reading bot comments (process slip); follow-ups in B9 |
+| 0.6 | 2026-12-17 | Verified (human: "0.6 verified") | PR #42; two review fixes applied before merge, two comments declined with reasons |

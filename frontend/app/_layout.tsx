@@ -6,11 +6,11 @@ import { LogBox, Platform, Pressable, Text, View } from "react-native";
 import { useIconFonts } from "@/src/hooks/use-icon-fonts";
 import { clipQueue } from "@/src/lib/persistent-clip-queue";
 import type { QueueSnapshot } from "@/src/lib/clip-queue";
-import { installMusicMic } from "@/src/lib/music-mic";
+import { getMicDeviceId, installMusicMic } from "@/src/lib/music-mic";
 
 // Record music as-is: no phone-call echo/noise/volume processing.
 if (Platform.OS === "web" && typeof navigator !== "undefined") {
-  installMusicMic(navigator.mediaDevices);
+  installMusicMic(navigator.mediaDevices, () => getMicDeviceId());
 }
 
 // Disable logbox errors etc so that users can see the app
