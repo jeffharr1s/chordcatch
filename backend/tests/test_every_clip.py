@@ -37,6 +37,20 @@ class EveryClipTests(base.ClipUploadIdempotencyTests):
         chart.assert_not_awaited()
         self.assertEqual(result.song.chart, [])
 
+    async def test_new_lyrics_retire_an_old_chart(self):
+        # A song charted by the old code (or Re-structure) gets more clips:
+        # the stale chart must go, or it hides the new raw lines.
+        first = await self.send("true")
+        self.songs.docs[first.song.id]["chart"] = [
+            {"section": "Verse", "lines": [{"chords": "Em", "lyrics": "old words"}]}
+        ]
+        with patch.object(server, "whisper_transcribe", new=AsyncMock(return_value="")):
+            silent = await self.send("false")
+        self.assertEqual(len(silent.song.chart), 1)  # nothing new heard: keep it
+        result = await self.send("false")
+        self.assertEqual(result.song.chart, [])
+        self.assertTrue(result.song.raw_lyrics.endswith("\nlyrics"))
+
     async def test_song_recognition_keeps_its_schedule(self):
         recognised = []
         clip = 0

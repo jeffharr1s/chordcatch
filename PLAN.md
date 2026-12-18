@@ -30,7 +30,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 ## Current status
 
-**Waiting on:** 0.9 live check by the human (PR #44). Then 0.10, 0.8, 0.11, 0.12, 0.13 in that order.
+**Waiting on:** 0.9 re-test by the human (PR #44) in a NEW session. Then 0.9b, 0.9c, 0.10, 0.8, 0.11, 0.12, 0.13.
 Items 1–3 start after it's verified and merged.
 
 ## Items
@@ -59,6 +59,9 @@ Items 1–3 start after it's verified and merged.
   - *Test:* start a NEW recording, play 60 s of an English song with steady vocals. **Pass:** a new lyric line appears roughly every 10 s while singing continues; lines already shown never change or move; key/chord/BPM still update. **Broken:** gaps of 20 s+ with singing but no new line, earlier lines rewritten, or chords-over-words sections appearing during recording.
   - *Cost:* Whisper on every clip ≈ $0.36 per hour of recording; Claude no longer runs during recording.
 
+- [ ] **0.9b A new recording starts a new song.** Today pressing Record again in an existing session keeps adding to that session's last song (the 0.9 test landed in a song with 1,002 clips from 3 hours of earlier recordings). *Needs the human's OK on the rule.*
+- [ ] **0.9c Key from the whole song, not one clip.** The key is worked out from each 10 s clip alone, so it jumps (last 20 clips of the 0.9 test: B, A#, Bm, D, Dm, F, Am). Accumulate across the song so the key settles. Chords per clip stay per clip.
+- [ ] **Later: song memory and naming (design check first).** After Stop, ask for the song's name. When a named song is heard again, show what was learned last time (lyrics, chords, sections), marked as "from memory" with a confidence, and swap to the raw take as soon as what's heard doesn't match. Each listen improves the saved version.
 - [ ] **0.8 Start session starts recording.** Tapping Start session on the home page opens the record screen already recording.
   - *Test:* tap Start session. **Pass:** the timer runs and the stop button shows without a second click.
 
@@ -104,4 +107,5 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 | 0.4 | 2026-12-17 | Verified (human: "0.4 verified"; 201 Whisper calls in log) | PR #39 |
 | 0.5 | 2026-12-17 | Verified (human: no junk phrases; saved lyrics checked: real lines kept) | PR #41. Merged before reading bot comments (process slip); follow-ups in B9 |
 | 0.6 | 2026-12-17 | Verified (human: "0.6 verified") | PR #42; two review fixes applied before merge, two comments declined with reasons |
+| 0.9 | 2026-12-18 | Failed first live check | Test went into an old song whose stale chart hid the new raw lines (all 32 lines were saved). Fix: new lyrics retire an old chart. Re-test pending |
 | 0.7 | 2026-12-18 | Verified (human: works; waveform now reacts to the real mic) | PR #43. Waveform was decorative; made it a real level meter for this check. 3 review fixes + README; 3 comments skipped (rare timing / cross-tab), 1 wrong (based on stale README) |

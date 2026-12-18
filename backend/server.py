@@ -748,6 +748,10 @@ async def process_clip(
         if transcript:
             previous = "" if new_song_started else song_doc.get("raw_lyrics", "")
             song_doc["raw_lyrics"] = f"{previous}\n{transcript}" if previous else transcript
+            # A chart built earlier no longer matches the lyrics, and the app
+            # shows a chart in place of the raw lines, so retire it.
+            song_doc["chart"] = []
+            song_doc["refinement_level"] = 0
         if song_doc.get("audio_key"):
             song_doc["key_guess"] = song_doc["audio_key"]
 
