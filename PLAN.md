@@ -30,7 +30,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 ## Current status
 
-**Waiting on:** 0.9 (building). Then 0.8, 0.10, 0.11, 0.12, 0.13 in that order.
+**Waiting on:** 0.9 live check by the human (PR #44). Then 0.10, 0.8, 0.11, 0.12, 0.13 in that order.
 Items 1–3 start after it's verified and merged.
 
 ## Items
@@ -62,7 +62,7 @@ Items 1–3 start after it's verified and merged.
 - [ ] **0.8 Start session starts recording.** Tapping Start session on the home page opens the record screen already recording.
   - *Test:* tap Start session. **Pass:** the timer runs and the stop button shows without a second click.
 
-- [ ] **0.10 Chord above the word, at the moment it changes.** Ask Whisper for word timings and compute a chord timeline from the same clip (librosa, every ~0.5 s); when the chord changes, put it above the word being sung at that moment. Raw, no AI guessing. *Design check with the human before code.*
+- [ ] **0.10 Chord above the word, at the moment it changes.** Ask Whisper for word timings and compute a chord timeline from the same clip (librosa, every ~0.5 s); when the chord changes, put it above the word being sung at that moment. Raw, no AI guessing. A chord only shows once it has held about 1 s (no flicker). Chord detection from a full mix is rough: right most of the time on simple songs, wrong on busy ones. *Design approved 2026-12-18.*
 - [ ] **0.11 Capture choice before recording.** Before each session: 10 s clips (most accurate words) or 5 s clips (words arrive faster). Remembered as the default in Settings.
 - [ ] **0.12 Live chord/note in the browser.** Analyse the mic directly in the browser and show the current chord/note several times a second (no server wait). Adds a third choice to 0.11. *Design check before code.*
 - [ ] **0.13 Review & clean up (after Stop).** Per song in a session: a Clean up button. Claude finds the sections from repeating chord + lyric patterns (verse/chorus/bridge/outro), fixes obvious word errors, and lists suggestions ("you were close to X — want it?") that the human accepts or rejects one by one; the raw take is always kept. *Design check before code.*
@@ -90,6 +90,8 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 - 2026-12-17: Order 1–3, 8, 9, 4–7, 10, 11 (10 needs 6; 11 needs 4). Approved by the user ("ok, continue").
 - 2026-12-17: Whisper phrase filter (was backlog B8) moved up to item 0.5, right after the language fix. Approved with the same "ok".
 - 2026-12-18: Transcribe every clip (≈ $0.36/hour Whisper) approved. No Claude rewrite while recording: raw take stays raw; chart and suggestions come from an on-demand cleanup after Stop (0.13).
+- 2026-12-18: 0.10 moved ahead of 0.8 and its design approved ("yes build 0.10 that way after 0.9 is verified").
+- 2026-12-18: Re-structure button on the record screen hidden while recording (raw take stays raw); shows after Stop.
 - 2026-12-18: Live lyrics from the browser's built-in speech recognition: not recommended (built for speech, poor over music, and Chrome sends audio to Google anyway). Browser-side analysis is used for chords/notes only (0.12).
 
 ## Verification results

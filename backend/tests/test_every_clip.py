@@ -1,7 +1,7 @@
 """Item 0.9: every clip is transcribed, lyrics only grow, no chart while recording."""
 import io
 import uuid
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 from fastapi import UploadFile
 
@@ -38,13 +38,16 @@ class EveryClipTests(base.ClipUploadIdempotencyTests):
         self.assertEqual(result.song.chart, [])
 
     async def test_song_recognition_keeps_its_schedule(self):
-        acr = MagicMock(return_value=None)
-        with patch.object(server, "acrcloud_identify", new=acr):
-            await self.send("true", mode="identify")
-            for _ in range(5):
-                await self.send("false", mode="identify")
-        # clip 1, then clips 3 and 6
-        self.assertEqual(acr.call_count, 3)
+        recognised = []
+        clip = 0
+
+        def acr(_path):
+            recognised.append(clip)
+
+        with patch.object(server, "acrcloud_identify", side_effect=acr):
+            for clip in range(1, 7):
+                await self.send("true" if clip == 1 else "false", mode="identify")
+        self.assertEqual(recognised, [1, 3, 6])
 
 
 # The parent class's own tests would run twice via this import; hide them here.

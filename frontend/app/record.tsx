@@ -466,7 +466,8 @@ export default function RecordScreen() {
                     }
                   />
 
-                  {song === currentSong && (
+                  {/* Raw take stays raw while recording; restructure only after Stop. */}
+                  {song === currentSong && !recording && (
                     <Pressable
                       testID={`refine-song-${song.id}`}
                       style={styles.refineBtn}
