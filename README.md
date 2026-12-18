@@ -6,11 +6,11 @@ client and a FastAPI backend.
 
 ## Current status
 
-The mobile recording flow and session screens are implemented. The web version
-is currently a UI preview: the recording screen intentionally disables
-recording on web. There is no browser microphone selector, system-audio
-loopback, input/output selector, installable PWA, Windows desktop capture app,
-or production release build yet.
+Recording works on mobile and in the browser on a computer. In the browser,
+Settings lets you choose the microphone, and the mic records music without
+phone-call processing (echo cancellation, noise suppression, auto gain).
+There is no system-audio loopback, output selector, installable PWA, Windows
+desktop capture app, or production release build yet.
 See [PLAN.md](./PLAN.md) and [ROADMAP.md](./ROADMAP.md) before choosing the
 next feature.
 
@@ -73,10 +73,10 @@ captures sound in the room; it cannot directly capture audio playing inside
 another app. Headphones, distance, room acoustics, and operating-system
 echo/noise processing can make playback difficult for a microphone to hear.
 
-On web, the recording screen explicitly displays a “Use on your phone”
-message. It does not call `getUserMedia`, `getDisplayMedia`, or another browser
-capture API. Therefore the current web build cannot record a browser tab,
-microphone, or computer-wide audio.
+On web, the recording screen records the microphone chosen in Settings
+(`getUserMedia`, with echo cancellation, noise suppression and auto gain
+turned off so music isn't squashed). It cannot record a browser tab or
+computer-wide audio.
 
 The intended desktop workflow is broader than tab capture: capture the audio
 being played through a selected Windows output device, regardless of which
@@ -131,9 +131,9 @@ without `/api`. For a browser on the same computer, use
 corepack yarn web
 ```
 
-The web version currently previews the UI only; recording is disabled there.
-The home and session screens also require the backend to load or create
-sessions.
+Recording works in the browser; choose the microphone under Settings (gear on
+the home page). The home and session screens require the backend to load or
+create sessions.
 
 ## Run on a phone with Expo Go
 

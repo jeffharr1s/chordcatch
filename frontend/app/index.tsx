@@ -91,13 +91,24 @@ export default function Home() {
               </Text>
               <Text style={styles.tagline}>Hear it. Catch it. Play it.</Text>
             </View>
-            <Pressable
-              testID="settings-button"
-              onPress={() => router.push("/sessions")}
-              style={styles.iconBtn}
-            >
-              <Feather name="layers" size={20} color={colors.text} />
-            </Pressable>
+            <View style={styles.headerButtons}>
+              <Pressable
+                testID="sessions-button"
+                onPress={() => router.push("/sessions")}
+                style={styles.iconBtn}
+                accessibilityLabel="All sessions"
+              >
+                <Feather name="layers" size={20} color={colors.text} />
+              </Pressable>
+              <Pressable
+                testID="settings-button"
+                onPress={() => router.push("/settings")}
+                style={styles.iconBtn}
+                accessibilityLabel="Settings"
+              >
+                <Feather name="settings" size={20} color={colors.text} />
+              </Pressable>
+            </View>
           </View>
 
           <View style={styles.heroCard}>
@@ -185,6 +196,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
     letterSpacing: 0.5,
   },
+  headerButtons: { flexDirection: "row", gap: 10 },
   iconBtn: {
     width: 44,
     height: 44,
