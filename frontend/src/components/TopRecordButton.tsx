@@ -84,7 +84,7 @@ export function TopRecordButton({ recording, busy, onPress, disabled }: Props) {
         {recording ? (
           <View style={styles.stopIcon} />
         ) : (
-          <Feather name="mic" size={22} color="#FFFFFF" />
+          <Feather name="mic" size={16} color="#FFFFFF" />
         )}
       </Pressable>
     </View>
@@ -92,11 +92,11 @@ export function TopRecordButton({ recording, busy, onPress, disabled }: Props) {
 }
 
 const styles = StyleSheet.create({
-  wrap: { width: 56, height: 56, alignItems: "center", justifyContent: "center" },
+  wrap: { width: 38, height: 38, alignItems: "center", justifyContent: "center" },
   button: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
     backgroundColor: colors.accent,
     alignItems: "center",
     justifyContent: "center",
@@ -107,19 +107,19 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   buttonActive: { backgroundColor: "#DC2626" },
-  stopIcon: { width: 18, height: 18, borderRadius: 4, backgroundColor: "#FFFFFF" },
+  stopIcon: { width: 12, height: 12, borderRadius: 3, backgroundColor: "#FFFFFF" },
   pulseRing: {
     position: "absolute",
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     backgroundColor: colors.accent,
   },
   busyRing: {
     position: "absolute",
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 38,
+    height: 38,
+    borderRadius: 19,
     borderWidth: 3,
     borderColor: "transparent",
     borderTopColor: colors.amber,
