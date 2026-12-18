@@ -30,7 +30,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 ## Current status
 
-**Waiting on:** human live check of item 0.5 (no invented phrases).
+**Waiting on:** human live check of item 0.6 (mic hears music, not a phone call).
 Items 1–3 start after it's verified and merged.
 
 ## Items
@@ -48,16 +48,23 @@ Items 1–3 start after it's verified and merged.
 - [x] **0.4 Lyrics in the right language (bug).** Whisper is called with no language, so it guesses per 10-second clip and sometimes writes Korean/Japanese (e.g. "시청해주셔서 감사합니다", "thank you for watching"). Fix: pass `language="en"` to Whisper.
   - *Test:* record 60 s of an English song. **Pass:** every new lyric line is English (Latin letters). **Broken:** any Korean/Japanese/Chinese characters appear in new lyrics. Wrong-but-English words are a separate known limitation (backlog B8), not a failure of this item.
 
-- [ ] **0.5 Filter Whisper's invented phrases.** On music or silence Whisper makes up caption-style text ("thanks for watching", "subscribe…", "skip translation… back to this video"). Drop known phrases before they reach the lyrics or chart.
+- [x] **0.5 Filter Whisper's invented phrases.** On music or silence Whisper makes up caption-style text ("thanks for watching", "subscribe…", "skip translation… back to this video"). Drop known phrases before they reach the lyrics or chart.
   - *Test:* start a NEW recording, play 60 s of an English song with a quiet intro or gap. Pass = no "thank you for watching", "like/share/subscribe", "skip translation" or similar lines appear; real sung lines still appear.
+  - *Follow-up (backlog B9):* review bots found gaps: "Don't forget to subscribe" / "Subscribe for more" still pass; CJK text with no punctuation before a real lyric takes the lyric with it.
+
+- [ ] **0.6 Mic hears music, not a phone call.** The browser opens the mic with echo cancellation, noise suppression and auto gain on (built for voice calls); they squash music. Turn all three off for ChordCatch's mic on web.
+  - *Test:* F5, start a NEW recording, play 60 s of an English song at normal volume. **Pass:** the waveform moves steadily with the music (not pumping to near-flat), and the lyrics catch more real lines than the last test. **Broken:** recording fails to start, or no lyrics at all.
+
+- [ ] **0.8 Start session starts recording.** Tapping Start session on the home page opens the record screen already recording.
+  - *Test:* tap Start session. **Pass:** the timer runs and the stop button shows without a second click.
 
 ### 1. One recording mode + keyboard shortcuts
 - [ ] Remove the Identify/AI Listen choice; always try song recognition when it's configured. Space = start/stop, N = new song, M = mark moment (marker stored; playback of markers comes with item 5).
   - *Test:* write before code.
 
-### 2. Microphone picker
-- [ ] Choose the input device (webcam mic vs audio interface) on the computer.
-  - *Test:* write before code.
+### 2. Microphone picker (item 0.7, right after 0.6)
+- [ ] Settings screen with a microphone list (USB mic, webcam, audio interface); the choice is remembered and used for every recording.
+  - *Test:* open Settings, pick the USB mic, start a recording, tap the mic and watch the waveform jump. **Pass:** the waveform reacts to the chosen mic, and the choice is still selected after F5.
 
 ### 3. Fretboard with character
 - [ ] Real-neck look (wood, metal frets, pearl inlays, nut, thicker low strings), color by role, open strings (fret 0). Every note stays readable.
@@ -83,3 +90,4 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 | 0.2 | 2026-12-17 | Verified (human) | Recorded from the browser; approved layout ("nearly perfect"). Merged PR #36 |
 | 0.3 | 2026-12-17 | Verified (human: "0.3 verified") | PR #38 |
 | 0.4 | 2026-12-17 | Verified (human: "0.4 verified"; 201 Whisper calls in log) | PR #39 |
+| 0.5 | 2026-12-17 | Verified (human: no junk phrases; saved lyrics checked: real lines kept) | PR #41. Merged before reading bot comments (process slip); follow-ups in B9 |
