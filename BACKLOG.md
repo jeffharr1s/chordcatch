@@ -12,4 +12,6 @@ Ordered safest and smallest first. Scheduled work lives in [ROADMAP.md](./ROADMA
 | B5 | Fretboard color schemes | Personal preference | A setting switches between at least two schemes |
 | B7 | Settings page: microphone, lyrics language, listening focus, keyboard shortcuts | Choose options once instead of guessing each time | A Settings screen saves these choices and the recorder uses them |
 | B9 | Tighten the invented-phrase filter (review findings on PR #41) | Fewer junk lines and no real lyric lost next to junk | "Don't forget to subscribe" is dropped; "ご視聴ありがとうございました Let it be" keeps "Let it be"; unit tests cover both |
+| B10 | Retry a clip when Whisper fails (PR #44 review) | A network or API error today saves the clip with no lyrics, silently | A failed transcription marks the clip for retry instead of completed; unit test covers it |
+| B11 | Usage cap before the backend is ever public (PR #44 review) | Anyone who can reach the server could run up the OpenAI bill | Uploads need a key or a per-day minute limit; only needed if the server leaves your home network |
 | B6 | Open dependency update PRs (Dependabot #3–#34) and stale PR #6 | Keep dependencies current | Each is merged or closed with a reason |
