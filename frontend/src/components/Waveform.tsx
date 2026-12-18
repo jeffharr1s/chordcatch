@@ -102,6 +102,6 @@ const styles = StyleSheet.create({
     height: 60,
     gap: 4,
   },
-  wrapCompact: { height: 34, gap: 3 },
+  wrapCompact: { height: 32, gap: 3 },
   bar: { width: 3, borderRadius: 2 },
 });
