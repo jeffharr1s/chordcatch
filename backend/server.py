@@ -669,10 +669,10 @@ async def process_clip(
     clip_bpm = detect_bpm(tmp_path)
     clip_key, clip_chord = analyze_harmony(tmp_path)
 
-    # Expensive AI (Whisper + Claude chart generation) runs only on a subset of chunks
+    # Song recognition (ACRCloud) runs only on a subset of chunks
     transcript = ""
     acr_meta: Optional[Dict[str, Any]] = None
-    run_expensive_ai = False
+    run_song_recognition = False
 
     last_song = await db.songs.find_one(
         {"session_id": session_id}, {"_id": 0}, sort=[("order", -1)]
@@ -711,17 +711,16 @@ async def process_clip(
             "created_at": now_iso(),
             "updated_at": now_iso(),
         }
-        # Always run expensive AI on first clip of a new song
-        run_expensive_ai = True
+        # Always try song recognition on the first clip of a new song
+        run_song_recognition = True
     else:
         song_doc = dict(last_song)  # type: ignore[arg-type]
         next_clip_count = song_doc.get("clip_count", 0) + 1
         song_doc["clip_count"] = next_clip_count
         song_doc["clips"] = list(song_doc.get("clips") or []) + [clip_filename]
 
-        # Run expensive AI every 3rd chunk (on clip counts 3, 6, 9, ...)
-        # This keeps transcript and chart updated without the cost of running on every chunk
-        run_expensive_ai = next_clip_count % 3 == 0
+        # Then every 3rd chunk (clip counts 3, 6, 9, ...)
+        run_song_recognition = next_clip_count % 3 == 0
 
         # Update cheap realtime metrics on every chunk
         if clip_bpm:
@@ -740,17 +739,20 @@ async def process_clip(
     with open(song_dir / clip_filename, "wb") as out_fh:
         out_fh.write(content)
 
-    # Run expensive AI operations conditionally. The temp file must survive
-    # until here — Whisper and ACRCloud read it from disk.
+    # The temp file must survive until here — Whisper and ACRCloud read it from disk.
     try:
-        if run_expensive_ai:
-            transcript = await whisper_transcribe(tmp_path)
-            if new_song_started:
-                song_doc["raw_lyrics"] = transcript
-            else:
-                merged = (song_doc.get("raw_lyrics", "") + " " + transcript).strip()
-                song_doc["raw_lyrics"] = re.sub(r"\s+", " ", merged)
+        # Every clip is transcribed, and its words go on a new line at the
+        # bottom. Lines already shown are never rewritten while recording; the
+        # chord chart comes later from an on-demand cleanup (PLAN item 0.13).
+        transcript = (await whisper_transcribe(tmp_path)).strip()
+        if transcript:
+            previous = "" if new_song_started else song_doc.get("raw_lyrics", "")
+            song_doc["raw_lyrics"] = f"{previous}\n{transcript}" if previous else transcript
+        if song_doc.get("audio_key"):
+            song_doc["key_guess"] = song_doc["audio_key"]
 
+        # Song recognition keeps the old schedule (clip 1, then every 3rd) to save quota.
+        if run_song_recognition:
             if mode == "identify":
                 acr_meta = acrcloud_identify(tmp_path)
                 if acr_meta and acr_meta.get("title"):
@@ -759,17 +761,6 @@ async def process_clip(
                         song_doc["artist"] = acr_meta.get("artist")
                         song_doc["album"] = acr_meta.get("album")
                         song_doc["identified"] = True
-
-            refinement_level = 1 if song_doc.get("identified") else 0
-            chart_payload = await generate_chord_chart(
-                lyrics=song_doc.get("raw_lyrics", ""),
-                title=song_doc.get("title"),
-                artist=song_doc.get("artist"),
-                refinement_level=refinement_level,
-            )
-            song_doc["chart"] = chart_payload.get("sections", [])
-            song_doc["key_guess"] = song_doc.get("audio_key") or chart_payload.get("key")
-            song_doc["refinement_level"] = refinement_level
     finally:
         try:
             os.unlink(tmp_path)
