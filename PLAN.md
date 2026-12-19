@@ -30,7 +30,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 ## Current status
 
-**Waiting on:** nothing. Next: 0.9b, 0.9c, 0.9d (circle of fifths), 0.10, then the practice player (P1-P6), then 0.8 and 0.11-0.13.
+**Waiting on:** nothing. Next: 0.9c, 0.9d (circle of fifths), 0.10, then the practice player (P1-P6), then 0.8 and 0.11-0.13.
 
 ## Items
 
@@ -61,10 +61,11 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 - [x] **0.9a Everything fits in one window** (branch `feat/fit-one-window`, built on 0.9). Requested by the human with a screenshot: slimmer recording bar; song name and key/BPM move into the left panel above the lyrics; the guitar panel starts at the top and is compact enough to show the whole fretboard and legend.
   - *Test:* F5 on the computer, window maximised, open a recording with a key detected. **Pass:** without scrolling, the right panel shows everything from the current chord down to the legend; key/BPM sits above the lyrics on the left; the top bar is clearly slimmer. **Broken:** any part of the fretboard or legend is cut off, or the right panel moves while lyrics scroll.
 
-- [ ] **0.9b A new recording starts a new song.** Today pressing Record again in an existing session keeps adding to that session's last song (the 0.9 test landed in a song with 1,002 clips from 3 hours of earlier recordings). The New song button still splits songs within one recording. *Rule approved 2026-12-18.* Also the first step of song memory: one recording = one take.
+- [x] **0.9b A new recording starts a new song.** Today pressing Record again in an existing session keeps adding to that session's last song (the 0.9 test landed in a song with 1,002 clips from 3 hours of earlier recordings). The New song button still splits songs within one recording. *Rule approved 2026-12-18.* Also the first step of song memory: one recording = one take.
   - *Test:* in one session, record about 25 s, Stop, then Record again for about 25 s. **Pass:** the second recording appears as its own song below the first, and the first song's lyrics and clip count don't change after that. **Broken:** the second recording's words land in the first song, or one recording splits into several songs without you pressing New song.
 - [ ] **0.9c Key from the whole song, not one clip.** The key is worked out from each 10 s clip alone, so it jumps (last 20 clips of the 0.9 test: B, A#, Bm, D, Dm, F, Am). Accumulate across the song so the key settles. Chords per clip stay per clip.
   - *Test:* record 2-3 minutes of a song whose key you know. **Pass:** the key may change in the first 30 s or so, then stays put, and it's the right key or its relative (e.g. C and Am). **Broken:** it keeps jumping after the first minute.
+  - *How:* each clip adds its 12-note profile to a running total kept with the song; the key is worked out from that total, and a new key must beat the current one by a small margin (so C / Am can't flip back and forth). *Checked on the 105 real clips from the 0.9 test:* the old per-clip key changed 66 times (A#m, A#, Bm, B, Gm); the new one settled on Bm after 4 clips and changed once. Needs a backend restart to test.
 - [ ] **0.9d Circle of fifths popup.** Requested and design approved 2026-12-19 (moved up from roadmap item 8). A "Circle of fifths" button under the chord progression opens a wheel over the guitar panel; the lyrics stay visible. Outer ring: major keys; inner ring: relative minors. Comes after 0.9c, because the wheel follows the key and a jumping key would spin it at random.
   - **Auto:** the wheel turns to put the song's key at the top (Am at the top for a song in A minor) and mostly stays still; the chord playing now lights up and moves around it.
   - **Manual:** dragging the wheel or clicking a key switches to manual and it stays there. Clicking the centre goes back to auto.
@@ -106,7 +107,7 @@ knows. If results are poor, improve detection before building more on top.
   - *Test:* loop a two-chord change at 60% for a minute. **Pass:** repeats reliably with no drift. **Broken:** runs past B or stops. A tiny gap at the repeat is acceptable.
 - [ ] **P5 Where to put your fingers.** A third neck view, Chord shape: string, fret and finger number, with muted and open strings (adds fret 0 to the neck). One common open shape where there is one, plus E-shape and A-shape barre chords, major and minor; others say "no shape yet". Tests check every shape against `chordTones()`.
   - *Test:* step through G, C, D, Em, Bm. **Pass:** each shape is playable and sounds right. **Broken:** a wrong note or an impossible shape.
-- [ ] **P6 Mic recordings in the same player.** Record the whole take continuously alongside the 10-second clips, upload it at Stop and run it through P1's analysis. Delivers most of roadmap item 5. *Design check before code:* several songs in one recording, very long takes, tab closed before upload.
+- [ ] **P6 Mic recordings in the same player.** Record the whole take continuously alongside the 10-second clips, upload it at Stop and run it through P1's analysis. Delivers most of roadmap item 5. *Design check before code:* several songs in one recording, very long takes, tab closed before upload. Its pass/fail live check is written at that design check and must cover a failed upload (the take must not be lost silently).
 
 ### 1. One recording mode + keyboard shortcuts
 - [ ] Remove the Identify/AI Listen choice; always try song recognition when it's configured. Space = start/stop, N = new song, M = mark moment (marker stored; playback of markers comes with item 5).
@@ -153,4 +154,5 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 | 0.9 | 2026-12-18 | Failed first live check | Test went into an old song whose stale chart hid the new raw lines (all 32 lines were saved). Fix: new lyrics retire an old chart. Re-test pending |
 | 0.9 | 2026-12-19 | Verified (human: "0.9 verified"; saved data checked: 98 lyric lines from 105 clips, no chart made while recording) | PR #44. Bot findings already in B10-B12 |
 | 0.9a | 2026-12-19 | Verified (human: "0.9a verified") | PR #45. Three small bot findings moved to B13 |
+| 0.9b | 2026-12-19 | Verified (human: "0.9b verified") | PR #47. Browser check with a fake mic: before the fix both recordings went into one song, after it they make two. Three Sourcery findings (two browser tabs recording at once; a failed start can leave an empty song) moved to B16 |
 | 0.7 | 2026-12-18 | Verified (human: works; waveform now reacts to the real mic) | PR #43. Waveform was decorative; made it a real level meter for this check. 3 review fixes + README; 3 comments skipped (rare timing / cross-tab), 1 wrong (based on stale README) |
