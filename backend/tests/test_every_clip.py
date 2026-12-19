@@ -51,6 +51,20 @@ class EveryClipTests(base.ClipUploadIdempotencyTests):
         self.assertEqual(result.song.chart, [])
         self.assertTrue(result.song.raw_lyrics.endswith("\nlyrics"))
 
+    async def test_a_second_recording_leaves_the_first_song_alone(self):
+        # Item 0.9b: the app marks the first clip of every recording as a new song.
+        whisper = AsyncMock(side_effect=["one a", "one b", "two a", "two b"])
+        with patch.object(server, "whisper_transcribe", new=whisper):
+            await self.send("true")
+            first = (await self.send("false")).song
+            await self.send("true")
+            second = (await self.send("false")).song
+        self.assertNotEqual(first.id, second.id)
+        self.assertEqual((first.order, second.order), (0, 1))
+        saved = self.songs.docs[first.id]
+        self.assertEqual((saved["raw_lyrics"], saved["clip_count"]), ("one a\none b", 2))
+        self.assertEqual((second.raw_lyrics, second.clip_count), ("two a\ntwo b", 2))
+
     async def test_song_recognition_keeps_its_schedule(self):
         recognised = []
         clip = 0
