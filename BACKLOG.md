@@ -8,7 +8,7 @@ Ordered safest and smallest first. Scheduled work lives in [ROADMAP.md](./ROADMA
 | B1 | Reject invalid chord names from Claude (e.g. "Tm") | Charts never show chords that don't exist | A chart containing "Tm" is cleaned before display; unit test covers it |
 | B2 | Sessions list: music-note icon looks like a play button but isn't | Avoid a misleading control | The icon is clearly decorative, or it opens playback |
 | B3 | Setlist PDF export on web | Export currently relies on phone file storage | Clicking export in the browser downloads the PDF |
-| B4 | Triad shapes and CAGED positions on the fretboard | Learn chord shapes all over the neck | Picking a chord shows its triad shapes by string set |
+| B4 | Triad shapes and CAGED positions on the fretboard (basic chord shapes come first, in P5) | Learn chord shapes all over the neck | Picking a chord shows its triad shapes by string set |
 | B5 | Fretboard color schemes | Personal preference | A setting switches between at least two schemes |
 | B7 | Settings page: microphone, lyrics language, listening focus, keyboard shortcuts | Choose options once instead of guessing each time | A Settings screen saves these choices and the recorder uses them |
 | B9 | Tighten the invented-phrase filter (review findings on PR #41) | Fewer junk lines and no real lyric lost next to junk | "Don't forget to subscribe", "Music Outro" and lone music-note lines are dropped; "ご視聴ありがとうございました Let it be" keeps "Let it be"; unit tests cover both |
@@ -16,4 +16,6 @@ Ordered safest and smallest first. Scheduled work lives in [ROADMAP.md](./ROADMA
 | B11 | Usage cap before the backend is ever public (PR #44 review) | Anyone who can reach the server could run up the OpenAI bill | Uploads need a key or a per-day minute limit; only needed if the server leaves your home network |
 | B12 | Overlapping saves (PR #44 review) | Two tabs recording into one session, or Re-structure tapped before the last clip lands, can hide or drop a lyric line | Lyric append is one atomic database update; Re-structure ignores its result if lyrics changed meanwhile |
 | B13 | Small layout leftovers (PR #45 review) | The slimmer layout made phone buttons small and changed the phone legend; resizing past the two-panel width resets the neck view | Record and back buttons have a 44px tap area; the phone legend stacks vertically again; Scale/Chord and Notes/Intervals choices survive a resize |
+| B14 | Instrument separation trial | Find out if a free local tool (Demucs) can split vocals, bass, drums and the rest well enough to help practice and chord detection | 3 of your songs are split on this PC, with quality and time per song written down; no app work yet |
+| B15 | Export chords to MIDI/MusicXML | Use the detected chords in other music software | An exported chords-only file opens in one other program with the chords at the right times; needs P2 |
 | B6 | Open dependency update PRs (Dependabot #3–#34) and stale PR #6 | Keep dependencies current | Each is merged or closed with a reason |
