@@ -30,7 +30,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 ## Current status
 
-**Waiting on:** nothing. Next: 0.9b, 0.9c, 0.10, then the practice player (P1-P6), then 0.8 and 0.11-0.13.
+**Waiting on:** nothing. Next: 0.9b, 0.9c, 0.9d (circle of fifths), 0.10, then the practice player (P1-P6), then 0.8 and 0.11-0.13.
 
 ## Items
 
@@ -62,7 +62,15 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
   - *Test:* F5 on the computer, window maximised, open a recording with a key detected. **Pass:** without scrolling, the right panel shows everything from the current chord down to the legend; key/BPM sits above the lyrics on the left; the top bar is clearly slimmer. **Broken:** any part of the fretboard or legend is cut off, or the right panel moves while lyrics scroll.
 
 - [ ] **0.9b A new recording starts a new song.** Today pressing Record again in an existing session keeps adding to that session's last song (the 0.9 test landed in a song with 1,002 clips from 3 hours of earlier recordings). The New song button still splits songs within one recording. *Rule approved 2026-12-18.* Also the first step of song memory: one recording = one take.
+  - *Test:* in one session, record about 25 s, Stop, then Record again for about 25 s. **Pass:** the second recording appears as its own song below the first, and the first song's lyrics and clip count don't change after that. **Broken:** the second recording's words land in the first song, or one recording splits into several songs without you pressing New song.
 - [ ] **0.9c Key from the whole song, not one clip.** The key is worked out from each 10 s clip alone, so it jumps (last 20 clips of the 0.9 test: B, A#, Bm, D, Dm, F, Am). Accumulate across the song so the key settles. Chords per clip stay per clip.
+  - *Test:* record 2-3 minutes of a song whose key you know. **Pass:** the key may change in the first 30 s or so, then stays put, and it's the right key or its relative (e.g. C and Am). **Broken:** it keeps jumping after the first minute.
+- [ ] **0.9d Circle of fifths popup.** Requested and design approved 2026-12-19 (moved up from roadmap item 8). A "Circle of fifths" button under the chord progression opens a wheel over the guitar panel; the lyrics stay visible. Outer ring: major keys; inner ring: relative minors. Comes after 0.9c, because the wheel follows the key and a jumping key would spin it at random.
+  - **Auto:** the wheel turns to put the song's key at the top (Am at the top for a song in A minor) and mostly stays still; the chord playing now lights up and moves around it.
+  - **Manual:** dragging the wheel or clicking a key switches to manual and it stays there. Clicking the centre goes back to auto.
+  - Under the wheel: the notes and the numbered chords (I, ii, iii, IV…) of the key at the top. The neck keeps following the song, even in manual.
+  - No new dependency and no AI calls.
+  - *Test:* open it on a song with a key, then while recording. **Pass:** the song's key is at the top and the current chord lights up and moves; dragging or clicking a key turns the wheel and changes the notes and chords; it stays put in manual while the song goes on; clicking the centre returns to the song's key. **Broken:** wrong notes (A major must be A B C# D E F# G#), the wheel moves by itself in manual, or it can't be closed.
 - [ ] **Later: song memory, every listen improves the song** (phases M1-M4, design check first). See [docs/song-memory.md](./docs/song-memory.md).
 - [ ] **0.8 Start session starts recording.** Tapping Start session on the home page opens the record screen already recording.
   - *Test:* tap Start session. **Pass:** the timer runs and the stop button shows without a second click.
@@ -128,6 +136,7 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 - 2026-12-18: A new recording always starts a new song (0.9b). Approved.
 - 2026-12-18: Song memory vision agreed (docs/song-memory.md); starts after 0.9-0.13. Raw takes are never overwritten.
 - 2026-12-19: Practice player approved (P1-P6), after 0.9b, 0.9c and 0.10 and before 0.8 and 0.11-0.13. Practice audio comes from song files first, then mic recordings.
+- 2026-12-19: Circle of fifths popup approved as 0.9d, right after 0.9c. In auto it follows the key, not the chord, so each chord can be seen in relation to the key.
 - 2026-12-19: Not recommended for now: automatic guitar tabs, ear training, learning dashboard (reasons in ROADMAP.md).
 - 2026-12-18: Live lyrics from the browser's built-in speech recognition: not recommended (built for speech, poor over music, and Chrome sends audio to Google anyway). Browser-side analysis is used for chords/notes only (0.12).
 
