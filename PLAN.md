@@ -30,7 +30,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 ## Current status
 
-**Waiting on:** nothing. Next: a docs PR adding the practice player plan (approved 2026-12-19), then 0.9b, 0.9c, 0.10.
+**Waiting on:** nothing. Next: 0.9b, 0.9c, 0.9d (circle of fifths), 0.10, then the practice player (P1-P6), then 0.8 and 0.11-0.13.
 
 ## Items
 
@@ -62,15 +62,51 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
   - *Test:* F5 on the computer, window maximised, open a recording with a key detected. **Pass:** without scrolling, the right panel shows everything from the current chord down to the legend; key/BPM sits above the lyrics on the left; the top bar is clearly slimmer. **Broken:** any part of the fretboard or legend is cut off, or the right panel moves while lyrics scroll.
 
 - [ ] **0.9b A new recording starts a new song.** Today pressing Record again in an existing session keeps adding to that session's last song (the 0.9 test landed in a song with 1,002 clips from 3 hours of earlier recordings). The New song button still splits songs within one recording. *Rule approved 2026-12-18.* Also the first step of song memory: one recording = one take.
+  - *Test:* in one session, record about 25 s, Stop, then Record again for about 25 s. **Pass:** the second recording appears as its own song below the first, and the first song's lyrics and clip count don't change after that. **Broken:** the second recording's words land in the first song, or one recording splits into several songs without you pressing New song.
 - [ ] **0.9c Key from the whole song, not one clip.** The key is worked out from each 10 s clip alone, so it jumps (last 20 clips of the 0.9 test: B, A#, Bm, D, Dm, F, Am). Accumulate across the song so the key settles. Chords per clip stay per clip.
+  - *Test:* record 2-3 minutes of a song whose key you know. **Pass:** the key may change in the first 30 s or so, then stays put, and it's the right key or its relative (e.g. C and Am). **Broken:** it keeps jumping after the first minute.
+- [ ] **0.9d Circle of fifths popup.** Requested and design approved 2026-12-19 (moved up from roadmap item 8). A "Circle of fifths" button under the chord progression opens a wheel over the guitar panel; the lyrics stay visible. Outer ring: major keys; inner ring: relative minors. Comes after 0.9c, because the wheel follows the key and a jumping key would spin it at random.
+  - **Auto:** the wheel turns to put the song's key at the top (Am at the top for a song in A minor) and mostly stays still; the chord playing now lights up and moves around it.
+  - **Manual:** dragging the wheel or clicking a key switches to manual and it stays there. Clicking the centre goes back to auto.
+  - Under the wheel: the notes and the numbered chords (I, ii, iii, IV…) of the key at the top. The neck keeps following the song, even in manual.
+  - No new dependency and no AI calls.
+  - *Test:* open it on a song with a key, then while recording. **Pass:** the song's key is at the top and the current chord lights up and moves; dragging or clicking a key turns the wheel and changes the notes and chords; it stays put in manual while the song goes on; clicking the centre returns to the song's key. **Broken:** wrong notes (A major must be A B C# D E F# G#), the wheel moves by itself in manual, or it can't be closed.
 - [ ] **Later: song memory, every listen improves the song** (phases M1-M4, design check first). See [docs/song-memory.md](./docs/song-memory.md).
 - [ ] **0.8 Start session starts recording.** Tapping Start session on the home page opens the record screen already recording.
   - *Test:* tap Start session. **Pass:** the timer runs and the stop button shows without a second click.
 
 - [ ] **0.10 Chord above the word, at the moment it changes.** Ask Whisper for word timings and compute a chord timeline from the same clip (librosa, every ~0.5 s); when the chord changes, put it above the word being sung at that moment. Raw, no AI guessing. A chord only shows once it has held about 1 s (no flicker). Chord detection from a full mix is rough: right most of the time on simple songs, wrong on busy ones. *Design approved 2026-12-18.*
+  - *Added 2026-12-19:* the chord detection accepts audio of any length and returns `[{start, end, chord}]` in seconds, so P1 can reuse it on a whole song.
 - [ ] **0.11 Capture choice before recording.** Before each session: 10 s clips (most accurate words) or 5 s clips (words arrive faster). Remembered as the default in Settings.
 - [ ] **0.12 Live chord/note in the browser.** Analyse the mic directly in the browser and show the current chord/note several times a second (no server wait). Adds a third choice to 0.11. *Design check before code.*
 - [ ] **0.13 Review & clean up (after Stop).** Per song in a session: a Clean up button. Claude finds the sections from repeating chord + lyric patterns (verse/chorus/bridge/outro), fixes obvious word errors, and lists suggestions ("you were close to X — want it?") that the human accepts or rejects one by one; the raw take is always kept. *Design check before code.*
+
+### Practice player (P1-P6)
+
+Open a song file you own, see its chords move in time with the music, see where
+to put your fingers, slow it down at the same pitch, and loop the hard part.
+Approved 2026-12-19. Starts after 0.9b, 0.9c and 0.10. P1-P5 are for the
+computer browser only and add no API cost beyond one Whisper pass per imported
+song (about $0.02-0.03 for 4 minutes).
+
+**Before P2:** run 0.10's chord detection on 3 songs whose chords the human
+knows. If results are poor, improve detection before building more on top.
+
+- [ ] **P1 Open a song file.** Home gets an "Open a song file" button (MP3, M4A, WAV; 60 MB limit; the browser's own file picker). `POST /api/songs/import` creates a session with one song, saves the file under `uploads/<song_id>/` and returns at once with status `analyzing`. A worker thread then finds BPM, whole-song key (0.9c), timed chords and timed words (0.10). New practice screen with play/pause and a seek bar, in the two-panel layout.
+  - `SongOut` and the `Song` type gain `audio_url`, `analysis_status` and `chord_timeline`; old songs get safe defaults.
+  - Failed analysis shows a message and Try again; analysis cut off by a server restart is marked failed.
+  - Whisper takes 25 MB at most, so bigger files are shrunk with ffmpeg first.
+  - Starlette 0.37.2 can't serve part of a file, which breaks seeking in Chrome, so the app loads the whole file into the browser first.
+  - *Test:* open an MP3 you own. **Pass:** it plays, clicking mid-song jumps there, and key, BPM and lyrics appear. **Broken:** seeking returns to the start, or analysis never ends.
+- [ ] **P2 Chord timeline that follows the song.** A strip of chord blocks sized by duration; the current one is lit; clicking one jumps there. Current, Next and the neck follow the playhead (position updates every 50 ms). `ChordInsights` gets an optional `nextChord` prop, because its own "next" uses the first matching chord in the chart. Logic in `frontend/src/lib/practice.ts` with unit tests.
+  - *Test:* play a simple song you know. **Pass:** blocks change with the music, Current matches the lit block, and chord tones on the neck follow. **Broken:** highlight clearly early or late, or stuck after a jump. An occasional wrong chord is a known limit, not a failure.
+- [ ] **P3 Slow down without changing pitch.** 50, 60, 70, 80, 90, 100% buttons, using the player's `setPlaybackRate(rate, "high")` (`"high"` keeps the pitch on web).
+  - *Test:* play at 70% with your guitar in tune. **Pass:** slower, same pitch, timeline still in step. **Broken:** pitch drops or chords drift.
+- [ ] **P4 Loop a section.** Set A, Set B, "loop this chord change" (current and next block) and Clear; the loop is shaded on the timeline and works at any speed. Not saved in this version.
+  - *Test:* loop a two-chord change at 60% for a minute. **Pass:** repeats reliably with no drift. **Broken:** runs past B or stops. A tiny gap at the repeat is acceptable.
+- [ ] **P5 Where to put your fingers.** A third neck view, Chord shape: string, fret and finger number, with muted and open strings (adds fret 0 to the neck). One common open shape where there is one, plus E-shape and A-shape barre chords, major and minor; others say "no shape yet". Tests check every shape against `chordTones()`.
+  - *Test:* step through G, C, D, Em, Bm. **Pass:** each shape is playable and sounds right. **Broken:** a wrong note or an impossible shape.
+- [ ] **P6 Mic recordings in the same player.** Record the whole take continuously alongside the 10-second clips, upload it at Stop and run it through P1's analysis. Delivers most of roadmap item 5. *Design check before code:* several songs in one recording, very long takes, tab closed before upload.
 
 ### 1. One recording mode + keyboard shortcuts
 - [ ] Remove the Identify/AI Listen choice; always try song recognition when it's configured. Space = start/stop, N = new song, M = mark moment (marker stored; playback of markers comes with item 5).
@@ -99,6 +135,9 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 - 2026-12-18: Re-structure button on the record screen hidden while recording (raw take stays raw); shows after Stop.
 - 2026-12-18: A new recording always starts a new song (0.9b). Approved.
 - 2026-12-18: Song memory vision agreed (docs/song-memory.md); starts after 0.9-0.13. Raw takes are never overwritten.
+- 2026-12-19: Practice player approved (P1-P6), after 0.9b, 0.9c and 0.10 and before 0.8 and 0.11-0.13. Practice audio comes from song files first, then mic recordings.
+- 2026-12-19: Circle of fifths popup approved as 0.9d, right after 0.9c. In auto it follows the key, not the chord, so each chord can be seen in relation to the key.
+- 2026-12-19: Not recommended for now: automatic guitar tabs, ear training, learning dashboard (reasons in ROADMAP.md).
 - 2026-12-18: Live lyrics from the browser's built-in speech recognition: not recommended (built for speech, poor over music, and Chrome sends audio to Google anyway). Browser-side analysis is used for chords/notes only (0.12).
 
 ## Verification results
