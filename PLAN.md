@@ -30,7 +30,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 ## Current status
 
-**Waiting on:** nothing. Next: decide whether to transcribe every clip (item 7 cost question), then 0.8.
+**Waiting on:** 0.9 re-test by the human (PR #44) in a NEW session. Then 0.9b, 0.9c, 0.10, 0.8, 0.11, 0.12, 0.13.
 Items 1–3 start after it's verified and merged.
 
 ## Items
@@ -55,8 +55,20 @@ Items 1–3 start after it's verified and merged.
 - [x] **0.6 Mic hears music, not a phone call.** The browser opens the mic with echo cancellation, noise suppression and auto gain on (built for voice calls); they squash music. Turn all three off for ChordCatch's mic on web.
   - *Test:* F5, start a NEW recording, play 60 s of an English song at normal volume. **Pass:** the waveform moves steadily with the music (not pumping to near-flat), and the lyrics catch more real lines than the last test. **Broken:** recording fails to start, or no lyrics at all.
 
+- [ ] **0.9 Hear every clip; raw lyrics only grow.** The server sent only clips 1, 3, 6, 9… to Whisper, so about two-thirds of each song was never transcribed, and Claude rewrote the whole lyrics panel every third clip. Now: Whisper on every clip, each clip's words added as a new line at the bottom, and no Claude chart while recording (the raw take stays raw; cleanup is item 0.13). Song recognition (ACRCloud) keeps its old schedule (clip 1, then every 3rd) to save quota. Key, chord and BPM still update every clip from the audio.
+  - *Test:* start a NEW recording, play 60 s of an English song with steady vocals. **Pass:** a new lyric line appears roughly every 10 s while singing continues; lines already shown never change or move; key/chord/BPM still update. **Broken:** gaps of 20 s+ with singing but no new line, earlier lines rewritten, or chords-over-words sections appearing during recording.
+  - *Cost:* Whisper on every clip ≈ $0.36 per hour of recording; Claude no longer runs during recording.
+
+- [ ] **0.9b A new recording starts a new song.** Today pressing Record again in an existing session keeps adding to that session's last song (the 0.9 test landed in a song with 1,002 clips from 3 hours of earlier recordings). The New song button still splits songs within one recording. *Rule approved 2026-12-18.* Also the first step of song memory: one recording = one take.
+- [ ] **0.9c Key from the whole song, not one clip.** The key is worked out from each 10 s clip alone, so it jumps (last 20 clips of the 0.9 test: B, A#, Bm, D, Dm, F, Am). Accumulate across the song so the key settles. Chords per clip stay per clip.
+- [ ] **Later: song memory, every listen improves the song** (phases M1-M4, design check first). See [docs/song-memory.md](./docs/song-memory.md).
 - [ ] **0.8 Start session starts recording.** Tapping Start session on the home page opens the record screen already recording.
   - *Test:* tap Start session. **Pass:** the timer runs and the stop button shows without a second click.
+
+- [ ] **0.10 Chord above the word, at the moment it changes.** Ask Whisper for word timings and compute a chord timeline from the same clip (librosa, every ~0.5 s); when the chord changes, put it above the word being sung at that moment. Raw, no AI guessing. A chord only shows once it has held about 1 s (no flicker). Chord detection from a full mix is rough: right most of the time on simple songs, wrong on busy ones. *Design approved 2026-12-18.*
+- [ ] **0.11 Capture choice before recording.** Before each session: 10 s clips (most accurate words) or 5 s clips (words arrive faster). Remembered as the default in Settings.
+- [ ] **0.12 Live chord/note in the browser.** Analyse the mic directly in the browser and show the current chord/note several times a second (no server wait). Adds a third choice to 0.11. *Design check before code.*
+- [ ] **0.13 Review & clean up (after Stop).** Per song in a session: a Clean up button. Claude finds the sections from repeating chord + lyric patterns (verse/chorus/bridge/outro), fixes obvious word errors, and lists suggestions ("you were close to X — want it?") that the human accepts or rejects one by one; the raw take is always kept. *Design check before code.*
 
 ### 1. One recording mode + keyboard shortcuts
 - [ ] Remove the Identify/AI Listen choice; always try song recognition when it's configured. Space = start/stop, N = new song, M = mark moment (marker stored; playback of markers comes with item 5).
@@ -80,7 +92,12 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 - 2026-12-17: Workflow above adopted.
 - 2026-12-17: Order 1–3, 8, 9, 4–7, 10, 11 (10 needs 6; 11 needs 4). Approved by the user ("ok, continue").
 - 2026-12-17: Whisper phrase filter (was backlog B8) moved up to item 0.5, right after the language fix. Approved with the same "ok".
-- Open: is about $0.50–1 per hour of recording OK for transcribing every clip (item 7)?
+- 2026-12-18: Transcribe every clip (≈ $0.36/hour Whisper) approved. No Claude rewrite while recording: raw take stays raw; chart and suggestions come from an on-demand cleanup after Stop (0.13).
+- 2026-12-18: 0.10 moved ahead of 0.8 and its design approved ("yes build 0.10 that way after 0.9 is verified").
+- 2026-12-18: Re-structure button on the record screen hidden while recording (raw take stays raw); shows after Stop.
+- 2026-12-18: A new recording always starts a new song (0.9b). Approved.
+- 2026-12-18: Song memory vision agreed (docs/song-memory.md); starts after 0.9-0.13. Raw takes are never overwritten.
+- 2026-12-18: Live lyrics from the browser's built-in speech recognition: not recommended (built for speech, poor over music, and Chrome sends audio to Google anyway). Browser-side analysis is used for chords/notes only (0.12).
 
 ## Verification results
 
@@ -92,4 +109,5 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 | 0.4 | 2026-12-17 | Verified (human: "0.4 verified"; 201 Whisper calls in log) | PR #39 |
 | 0.5 | 2026-12-17 | Verified (human: no junk phrases; saved lyrics checked: real lines kept) | PR #41. Merged before reading bot comments (process slip); follow-ups in B9 |
 | 0.6 | 2026-12-17 | Verified (human: "0.6 verified") | PR #42; two review fixes applied before merge, two comments declined with reasons |
+| 0.9 | 2026-12-18 | Failed first live check | Test went into an old song whose stale chart hid the new raw lines (all 32 lines were saved). Fix: new lyrics retire an old chart. Re-test pending |
 | 0.7 | 2026-12-18 | Verified (human: works; waveform now reacts to the real mic) | PR #43. Waveform was decorative; made it a real level meter for this check. 3 review fixes + README; 3 comments skipped (rare timing / cross-tab), 1 wrong (based on stale README) |

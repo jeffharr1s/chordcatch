@@ -1,0 +1,69 @@
+"""Item 0.9: every clip is transcribed, lyrics only grow, no chart while recording."""
+import io
+import uuid
+from unittest.mock import AsyncMock, patch
+
+from fastapi import UploadFile
+
+import server
+from tests import test_clip_upload_idempotency as base
+
+
+class EveryClipTests(base.ClipUploadIdempotencyTests):
+    # Reuses the in-memory db setup from the idempotency tests.
+
+    async def send(self, new_song, mode="listen"):
+        return await server.upload_clip(
+            "session", UploadFile(file=io.BytesIO(uuid.uuid4().bytes), filename="t.m4a"),
+            mode, new_song, uuid.uuid4(),
+        )
+
+    async def test_every_clip_is_transcribed_and_appended_as_a_line(self):
+        whisper = AsyncMock(side_effect=["line one", "", "line two", "line three"])
+        with patch.object(server, "whisper_transcribe", new=whisper):
+            await self.send("true")
+            for _ in range(3):
+                result = await self.send("false")
+        self.assertEqual(whisper.await_count, 4)
+        self.assertEqual(result.song.raw_lyrics, "line one\nline two\nline three")
+        self.assertEqual(result.transcript_added, "line three")
+
+    async def test_no_chord_chart_while_recording(self):
+        chart = AsyncMock(return_value={"key": "C", "sections": [{"section": "V", "lines": []}]})
+        with patch.object(server, "generate_chord_chart", new=chart):
+            await self.send("true")
+            for _ in range(3):
+                result = await self.send("false")
+        chart.assert_not_awaited()
+        self.assertEqual(result.song.chart, [])
+
+    async def test_new_lyrics_retire_an_old_chart(self):
+        # A song charted by the old code (or Re-structure) gets more clips:
+        # the stale chart must go, or it hides the new raw lines.
+        first = await self.send("true")
+        self.songs.docs[first.song.id]["chart"] = [
+            {"section": "Verse", "lines": [{"chords": "Em", "lyrics": "old words"}]}
+        ]
+        with patch.object(server, "whisper_transcribe", new=AsyncMock(return_value="")):
+            silent = await self.send("false")
+        self.assertEqual(len(silent.song.chart), 1)  # nothing new heard: keep it
+        result = await self.send("false")
+        self.assertEqual(result.song.chart, [])
+        self.assertTrue(result.song.raw_lyrics.endswith("\nlyrics"))
+
+    async def test_song_recognition_keeps_its_schedule(self):
+        recognised = []
+        clip = 0
+
+        def acr(_path):
+            recognised.append(clip)
+
+        with patch.object(server, "acrcloud_identify", side_effect=acr):
+            for clip in range(1, 7):
+                await self.send("true" if clip == 1 else "false", mode="identify")
+        self.assertEqual(recognised, [1, 3, 6])
+
+
+# The parent class's own tests would run twice via this import; hide them here.
+for _name in [n for n in dir(base.ClipUploadIdempotencyTests) if n.startswith("test_")]:
+    setattr(EveryClipTests, _name, None)
