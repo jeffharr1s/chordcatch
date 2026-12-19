@@ -22,7 +22,7 @@ pitch, loop a section, finger positions, then mic recordings in the same player.
 
 ## Next: theory and rhythm
 
-8. **Theory panel** under the scales: the chords of the key numbered (I, ii, iii, IV, V, vi) with the song's chords highlighted; a circle of fifths with the key and neighbors marked; a plain-English note on how it applies to this song; click any part for a popup with more detail. It can also suggest which scales fit best, and explain why the song's chords work together with alternatives to try.
+8. **Theory panel** under the scales: the chords of the key numbered (I, ii, iii, IV, V, vi) with the song's chords highlighted; a circle of fifths with the key and neighbors marked (built earlier as PLAN item 0.9d); a plain-English note on how it applies to this song; click any part for a popup with more detail. It can also suggest which scales fit best, and explain why the song's chords work together with alternatives to try.
 9. **Rhythm chart view:** `G7 | //// | //// |` with the current bar lit up. Needs beat/bar tracking from the audio. **Design check with the user before code.**
 
 ## After that: core song features
