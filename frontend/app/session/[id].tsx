@@ -135,29 +135,31 @@ export default function SessionDetail() {
               style={styles.songCard}
               testID={`session-detail-song-${idx}`}
             >
-              <View style={styles.songHead}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.songTitle}>
-                    {song.title || `Song ${idx + 1}`}
-                  </Text>
-                  <Text style={styles.songMeta}>
-                    {song.artist
-                      ? `${song.artist}${song.album ? ` · ${song.album}` : ""}`
-                      : "Unidentified"}
-                  </Text>
-                </View>
-                <View style={styles.keyBadge}>
-                  <Text style={styles.keyBadgeText}>
-                    {[
-                      song.key_guess ? `KEY ${song.key_guess}` : null,
-                      song.bpm ? `${song.bpm} BPM` : null,
-                    ]
-                      .filter(Boolean)
-                      .join("  ·  ") || `CLIPS · ${song.clip_count}`}
-                  </Text>
-                </View>
-              </View>
               <SongPanels
+                header={
+                  <View style={styles.songHead}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.songTitle}>
+                        {song.title || `Song ${idx + 1}`}
+                      </Text>
+                      <Text style={styles.songMeta}>
+                        {song.artist
+                          ? `${song.artist}${song.album ? ` · ${song.album}` : ""}`
+                          : "Unidentified"}
+                      </Text>
+                    </View>
+                    <View style={styles.keyBadge}>
+                      <Text style={styles.keyBadgeText}>
+                        {[
+                          song.key_guess ? `KEY ${song.key_guess}` : null,
+                          song.bpm ? `${song.bpm} BPM` : null,
+                        ]
+                          .filter(Boolean)
+                          .join("  ·  ") || `CLIPS · ${song.clip_count}`}
+                      </Text>
+                    </View>
+                  </View>
+                }
                 lyrics={
                   <ChordLyricView
                     sections={song.chart}

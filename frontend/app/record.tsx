@@ -355,7 +355,7 @@ export default function RecordScreen() {
           onPress={() => goBack(router, "/")}
           style={styles.iconBtn}
         >
-          <Feather name="chevron-left" size={22} color={colors.text} />
+          <Feather name="chevron-left" size={18} color={colors.text} />
         </Pressable>
         {/* One slim bar: status on the left, controls on the right. Everything
             below it is lyrics + guitar info. */}
@@ -423,32 +423,33 @@ export default function RecordScreen() {
                   style={styles.songCard}
                   testID={`session-song-card-${idx}`}
                 >
-                  <View style={styles.songHead}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.songTitle} numberOfLines={1}>
-                        {song.title || `Song ${idx + 1}`}
-                      </Text>
-                      <Text style={styles.songMeta}>
-                        {song.artist
-                          ? `${song.artist}${song.album ? ` · ${song.album}` : ""}`
-                          : song.identified
-                            ? "Unknown artist"
-                            : "Unidentified"}
-                      </Text>
-                    </View>
-                    <View style={styles.keyBadge}>
-                      <Text style={styles.keyBadgeText}>
-                        {[
-                          song.key_guess ? `KEY ${song.key_guess}` : null,
-                          song.bpm ? `${song.bpm} BPM` : null,
-                        ]
-                          .filter(Boolean)
-                          .join("  ·  ") || `CLIP · ${song.clip_count}`}
-                      </Text>
-                    </View>
-                  </View>
-
                   <SongPanels
+                    header={
+                      <View style={styles.songHead}>
+                        <View style={{ flex: 1 }}>
+                          <Text style={styles.songTitle} numberOfLines={1}>
+                            {song.title || `Song ${idx + 1}`}
+                          </Text>
+                          <Text style={styles.songMeta}>
+                            {song.artist
+                              ? `${song.artist}${song.album ? ` · ${song.album}` : ""}`
+                              : song.identified
+                                ? "Unknown artist"
+                                : "Unidentified"}
+                          </Text>
+                        </View>
+                        <View style={styles.keyBadge}>
+                          <Text style={styles.keyBadgeText}>
+                            {[
+                              song.key_guess ? `KEY ${song.key_guess}` : null,
+                              song.bpm ? `${song.bpm} BPM` : null,
+                            ]
+                              .filter(Boolean)
+                              .join("  ·  ") || `CLIP · ${song.clip_count}`}
+                          </Text>
+                        </View>
+                      </View>
+                    }
                     lyrics={
                       <ChordLyricView
                         sections={song.chart}
@@ -522,7 +523,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
     paddingHorizontal: 12,
-    paddingVertical: 4,
+    paddingVertical: 2,
     borderBottomWidth: 1,
     borderColor: colors.border,
   },
@@ -540,9 +541,9 @@ const styles = StyleSheet.create({
     fontVariant: ["tabular-nums"],
   },
   iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     backgroundColor: "rgba(255,255,255,0.05)",
     borderWidth: 1,
     borderColor: colors.border,
@@ -631,7 +632,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    paddingVertical: 6,
+    paddingVertical: 4,
     paddingHorizontal: 12,
     borderRadius: 999,
     backgroundColor: "rgba(245,158,11,0.10)",

@@ -234,23 +234,28 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart }: Props) {
         </View>
       </View>
 
-      <View style={styles.metaRow}>
-        <View>
-          <Text style={styles.metaLabel}>KEY</Text>
-          <Text style={styles.keyValue}>{displayKey}</Text>
+      {/* Computer: key and tempo are already above the lyrics on the left. */}
+      {wide ? null : (
+        <View style={styles.metaRow}>
+          <View>
+            <Text style={styles.metaLabel}>KEY</Text>
+            <Text style={styles.keyValue}>{displayKey}</Text>
+          </View>
+          <View style={styles.metaDivider} />
+          <View>
+            <Text style={styles.metaLabel}>TEMPO</Text>
+            <Text style={styles.metaValue}>{bpm ? `${bpm} BPM` : "—"}</Text>
+          </View>
         </View>
-        <View style={styles.metaDivider} />
-        <View>
-          <Text style={styles.metaLabel}>TEMPO</Text>
-          <Text style={styles.metaValue}>{bpm ? `${bpm} BPM` : "—"}</Text>
-        </View>
-      </View>
+      )}
 
-      <Text style={styles.caption}>
-        “Next” follows the generated chart order after the detected chord; it is not a live prediction.
-      </Text>
+      {wide && progression.length === 0 ? null : (
+        <Text style={styles.caption}>
+          “Next” follows the generated chart order after the detected chord; it is not a live prediction.
+        </Text>
+      )}
 
-      <View style={styles.section}>
+      <View style={[styles.section, wide && styles.sectionWide]}>
         <Text style={styles.sectionTitle}>CHORD PROGRESSION</Text>
         {progression.length === 0 ? (
           <Text style={styles.emptyText}>Waiting for a chord chart.</Text>
@@ -263,7 +268,7 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart }: Props) {
         )}
       </View>
 
-      <View style={styles.section}>
+      <View style={[styles.section, wide && styles.sectionWide]}>
         <View style={styles.neckControls}>
           <Toggle
             options={[
@@ -363,9 +368,11 @@ const styles = StyleSheet.create({
     padding: 14,
     marginTop: 16,
   },
-  cardWide: { padding: 22 },
-  currentChordWide: { minHeight: 150, paddingHorizontal: 22 },
-  currentValueWide: { fontSize: 76 },
+  // Sized so the whole panel, legend included, fits a maximised browser window.
+  cardWide: { padding: 14, marginTop: 0 },
+  currentChordWide: { minHeight: 92, paddingHorizontal: 18 },
+  currentValueWide: { fontSize: 52, lineHeight: 58 },
+  sectionWide: { marginTop: 12 },
   progressionChordWide: { fontSize: 22 },
   progressionWrap: { flexWrap: "wrap", rowGap: 8 },
   chordRow: { flexDirection: "row", alignItems: "center", gap: 12 },
@@ -482,13 +489,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
-  legend: { marginTop: 10, gap: 6 },
+  legend: { marginTop: 8, flexDirection: "row", flexWrap: "wrap", columnGap: 18, rowGap: 6 },
   legendItem: { flexDirection: "row", alignItems: "center", gap: 8 },
   legendDot: { width: 14, height: 14, borderRadius: 7 },
   legendSwatch: { width: 14, height: 14, borderRadius: 3 },
   legendText: { color: colors.textDim, fontSize: 11 },
   octaveFretNumber: { fontWeight: "900", fontSize: 12 },
-  fretRowWide: { height: 40 },
+  fretRowWide: { height: 36 },
   fretCellWide: {
     flex: 1,
     alignItems: "center",
