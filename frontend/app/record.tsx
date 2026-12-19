@@ -167,12 +167,12 @@ export default function RecordScreen() {
     }
   }, []);
 
-  const startNew = useCallback(async () => {
+  const startNew = useCallback(async (newSong: boolean) => {
     await recorder.prepareToRecordAsync();
     if (!mountedRef.current) return;
     const id = Crypto.randomUUID();
     const uri = initialCaptureUri(recorder.uri, id, isWeb);
-    await clipQueue.beginCapture({ id, sessionId, uri, mode, newSong: false });
+    await clipQueue.beginCapture({ id, sessionId, uri, mode, newSong });
     if (!mountedRef.current) {
       await clipQueue.discardUnstartedCapture(id);
       return;
@@ -194,7 +194,8 @@ export default function RecordScreen() {
     try {
       await clipQueue.start();
       if (!mountedRef.current) return;
-      await startNew();
+      // A new recording is a new take, so its first clip starts a new song.
+      await startNew(true);
     } catch (error) {
       console.warn("Could not initialise recording uploads", error);
       recordingRef.current = false;
@@ -221,7 +222,7 @@ export default function RecordScreen() {
         if (!uri) throw new Error("The recorder did not provide a clip file.");
         await queueFinishedClip(uri);
         if (!mountedRef.current) break;
-        await startNew();
+        await startNew(false);
       } catch (e) {
         console.warn("Could not save recording clip", e);
         recordingRef.current = false;
