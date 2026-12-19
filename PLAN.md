@@ -30,8 +30,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 ## Current status
 
-**Waiting on:** 0.9 re-test by the human (PR #44) in a NEW session. Then 0.9b, 0.9c, 0.10, 0.8, 0.11, 0.12, 0.13.
-Items 1–3 start after it's verified and merged.
+**Waiting on:** nothing. Next: a docs PR adding the practice player plan (approved 2026-12-19), then 0.9b, 0.9c, 0.10.
 
 ## Items
 
@@ -55,11 +54,11 @@ Items 1–3 start after it's verified and merged.
 - [x] **0.6 Mic hears music, not a phone call.** The browser opens the mic with echo cancellation, noise suppression and auto gain on (built for voice calls); they squash music. Turn all three off for ChordCatch's mic on web.
   - *Test:* F5, start a NEW recording, play 60 s of an English song at normal volume. **Pass:** the waveform moves steadily with the music (not pumping to near-flat), and the lyrics catch more real lines than the last test. **Broken:** recording fails to start, or no lyrics at all.
 
-- [ ] **0.9 Hear every clip; raw lyrics only grow.** The server sent only clips 1, 3, 6, 9… to Whisper, so about two-thirds of each song was never transcribed, and Claude rewrote the whole lyrics panel every third clip. Now: Whisper on every clip, each clip's words added as a new line at the bottom, and no Claude chart while recording (the raw take stays raw; cleanup is item 0.13). Song recognition (ACRCloud) keeps its old schedule (clip 1, then every 3rd) to save quota. Key, chord and BPM still update every clip from the audio.
+- [x] **0.9 Hear every clip; raw lyrics only grow.** The server sent only clips 1, 3, 6, 9… to Whisper, so about two-thirds of each song was never transcribed, and Claude rewrote the whole lyrics panel every third clip. Now: Whisper on every clip, each clip's words added as a new line at the bottom, and no Claude chart while recording (the raw take stays raw; cleanup is item 0.13). Song recognition (ACRCloud) keeps its old schedule (clip 1, then every 3rd) to save quota. Key, chord and BPM still update every clip from the audio.
   - *Test:* start a NEW recording, play 60 s of an English song with steady vocals. **Pass:** a new lyric line appears roughly every 10 s while singing continues; lines already shown never change or move; key/chord/BPM still update. **Broken:** gaps of 20 s+ with singing but no new line, earlier lines rewritten, or chords-over-words sections appearing during recording.
   - *Cost:* Whisper on every clip ≈ $0.36 per hour of recording; Claude no longer runs during recording.
 
-- [ ] **0.9a Everything fits in one window** (branch `feat/fit-one-window`, built on 0.9). Requested by the human with a screenshot: slimmer recording bar; song name and key/BPM move into the left panel above the lyrics; the guitar panel starts at the top and is compact enough to show the whole fretboard and legend.
+- [x] **0.9a Everything fits in one window** (branch `feat/fit-one-window`, built on 0.9). Requested by the human with a screenshot: slimmer recording bar; song name and key/BPM move into the left panel above the lyrics; the guitar panel starts at the top and is compact enough to show the whole fretboard and legend.
   - *Test:* F5 on the computer, window maximised, open a recording with a key detected. **Pass:** without scrolling, the right panel shows everything from the current chord down to the legend; key/BPM sits above the lyrics on the left; the top bar is clearly slimmer. **Broken:** any part of the fretboard or legend is cut off, or the right panel moves while lyrics scroll.
 
 - [ ] **0.9b A new recording starts a new song.** Today pressing Record again in an existing session keeps adding to that session's last song (the 0.9 test landed in a song with 1,002 clips from 3 hours of earlier recordings). The New song button still splits songs within one recording. *Rule approved 2026-12-18.* Also the first step of song memory: one recording = one take.
@@ -113,4 +112,6 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 | 0.5 | 2026-12-17 | Verified (human: no junk phrases; saved lyrics checked: real lines kept) | PR #41. Merged before reading bot comments (process slip); follow-ups in B9 |
 | 0.6 | 2026-12-17 | Verified (human: "0.6 verified") | PR #42; two review fixes applied before merge, two comments declined with reasons |
 | 0.9 | 2026-12-18 | Failed first live check | Test went into an old song whose stale chart hid the new raw lines (all 32 lines were saved). Fix: new lyrics retire an old chart. Re-test pending |
+| 0.9 | 2026-12-19 | Verified (human: "0.9 verified"; saved data checked: 98 lyric lines from 105 clips, no chart made while recording) | PR #44. Bot findings already in B10-B12 |
+| 0.9a | 2026-12-19 | Verified (human: "0.9a verified") | PR #45. Three small bot findings moved to B13 |
 | 0.7 | 2026-12-18 | Verified (human: works; waveform now reacts to the real mic) | PR #43. Waveform was decorative; made it a real level meter for this check. 3 review fixes + README; 3 comments skipped (rare timing / cross-tab), 1 wrong (based on stale README) |
