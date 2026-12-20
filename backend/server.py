@@ -362,7 +362,8 @@ def analyze_harmony(file_path: str) -> "tuple[Optional[List[float]], Optional[st
         if chroma.size == 0:
             return None, None
         full_mean = chroma.mean(axis=1)
-        if not np.any(full_mean):
+        # NaN/inf (a bad audio file) would poison the song's running total for good.
+        if not np.all(np.isfinite(full_mean)) or not np.any(full_mean):
             return None, None
         # Tail (~last 3s) for the "current" chord; ~43 frames/sec at default hop.
         tail = chroma[:, -130:].mean(axis=1) if chroma.shape[1] > 130 else full_mean

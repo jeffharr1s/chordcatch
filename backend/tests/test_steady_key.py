@@ -38,6 +38,17 @@ class SettleKeyTests(unittest.TestCase):
         self.assertEqual(server.settle_key(C_MAJOR, "F#"), "C")
 
 
+class AnalyzeHarmonyTests(unittest.TestCase):
+    def test_a_clip_with_nan_notes_is_skipped(self):
+        import numpy as np
+
+        bad = np.full((12, 50), np.nan)
+        with patch("librosa.load", return_value=(np.ones(22050), 22050)), patch(
+            "librosa.feature.chroma_cqt", return_value=bad
+        ):
+            self.assertEqual(server.analyze_harmony("x.wav"), (None, None))
+
+
 class SteadyKeyTests(EveryClipTests):
     # Reuses the in-memory database from the clip tests (their own tests run again; harmless).
 
@@ -54,6 +65,10 @@ class SteadyKeyTests(EveryClipTests):
         odd = [0, 1.0, 0, 0.6, 0, 0.8, 0.7, 0, 0.9, 0, 0.6, 0]
         result = await self.send_with(odd)
         self.assertEqual(result.song.key_guess, "C")
+        # ...and every clip, including the odd one, went into the running total.
+        total = self.songs.docs[first.song.id]["chroma_total"]
+        expected = [5 * a + b for a, b in zip(C_MAJOR, odd)]
+        self.assertEqual(total, expected)
 
     async def test_a_clip_with_no_harmony_leaves_the_key_alone(self):
         await self.send_with(C_MAJOR, "true")
