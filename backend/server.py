@@ -304,17 +304,53 @@ def detect_bpm(file_path: str) -> Optional[int]:
 
 # ---------- Harmony: key + current chord (librosa chroma) ----------
 # Tonal weight profiles for a major and a (natural) minor key, tonic-first.
-# Key uses Krumhansl-Schmuckler over the whole clip (stable). The "current"
-# chord matches the chroma of the clip's TAIL to the nearest triad, so it
-# tracks the progression and changes faster than the overall key. Both read
-# from the AUDIO (harmony-weighted), unlike the LLM's lyric-only guess.
+# A clip's chroma (which of the 12 notes it holds) gives its "current" chord:
+# the tail of the clip is matched to the nearest triad, so it tracks the
+# progression. The KEY is not decided per clip (10 s is too little and it
+# jumped between B, A#, Bm, D, ...): each clip's chroma is added to a running
+# total for the song, and the key is Krumhansl-Schmuckler on that total.
 _MAJOR_PROFILE = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
 _MINOR_PROFILE = [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
 _PITCHES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+# A new key must beat the current one by this much to replace it, so a song
+# that sits between a major key and its relative minor (C / Am) stays put.
+KEY_SWITCH_MARGIN = 0.03
 
 
-def analyze_harmony(file_path: str) -> "tuple[Optional[str], Optional[str]]":
-    """Return (overall_key, current_chord) from audio, e.g. ('Am', 'C'). Either may be None."""
+def _corr(a: Any, b: Any) -> float:
+    import numpy as np
+
+    a = a - a.mean()
+    b = b - b.mean()
+    denom = float(np.sqrt((a * a).sum() * (b * b).sum()))
+    return float((a * b).sum() / denom) if denom else 0.0
+
+
+def key_scores(chroma: List[float]) -> Dict[str, float]:
+    """How well each of the 24 keys fits a 12-note chroma, e.g. {'C': 0.8, 'Am': 0.7, ...}."""
+    import numpy as np
+
+    total = np.asarray(chroma, dtype=float)
+    scores: Dict[str, float] = {}
+    for i in range(12):
+        for prof, suf in ((_MAJOR_PROFILE, ""), (_MINOR_PROFILE, "m")):
+            scores[_PITCHES[i] + suf] = _corr(total, np.roll(prof, i))
+    return scores
+
+
+def settle_key(chroma_total: List[float], current_key: Optional[str]) -> Optional[str]:
+    """The song's key from all its chroma so far; the current key stays unless clearly beaten."""
+    if not any(chroma_total):
+        return current_key
+    scores = key_scores(chroma_total)
+    best = max(scores, key=lambda k: scores[k])
+    if current_key in scores and scores[best] - scores[current_key] < KEY_SWITCH_MARGIN:
+        return current_key
+    return best
+
+
+def analyze_harmony(file_path: str) -> "tuple[Optional[List[float]], Optional[str]]":
+    """Return (clip_chroma, current_chord) from audio, e.g. ([0.3, ...12 numbers], 'Am'). Either may be None."""
     try:
         import librosa  # heavy; imported lazily
         import numpy as np
@@ -326,24 +362,11 @@ def analyze_harmony(file_path: str) -> "tuple[Optional[str], Optional[str]]":
         if chroma.size == 0:
             return None, None
         full_mean = chroma.mean(axis=1)
-        if not np.any(full_mean):
+        # NaN/inf (a bad audio file) would poison the song's running total for good.
+        if not np.all(np.isfinite(full_mean)) or not np.any(full_mean):
             return None, None
         # Tail (~last 3s) for the "current" chord; ~43 frames/sec at default hop.
         tail = chroma[:, -130:].mean(axis=1) if chroma.shape[1] > 130 else full_mean
-
-        def _corr(a: "np.ndarray", b: "np.ndarray") -> float:
-            a = a - a.mean()
-            b = b - b.mean()
-            denom = float(np.sqrt((a * a).sum() * (b * b).sum()))
-            return float((a * b).sum() / denom) if denom else 0.0
-
-        # Overall key (Krumhansl-Schmuckler).
-        best_k, key_label = -2.0, None
-        for i in range(12):
-            for prof, suf in ((_MAJOR_PROFILE, ""), (_MINOR_PROFILE, "m")):
-                s = _corr(full_mean, np.roll(prof, i))
-                if s > best_k:
-                    best_k, key_label = s, _PITCHES[i] + suf
 
         # Current chord (nearest major/minor triad to the tail).
         best_c, chord_label = -2.0, None
@@ -356,7 +379,7 @@ def analyze_harmony(file_path: str) -> "tuple[Optional[str], Optional[str]]":
                 if s > best_c:
                     best_c, chord_label = s, _PITCHES[i] + suf
 
-        return key_label, chord_label
+        return [float(v) for v in full_mean], chord_label
     except Exception as e:  # noqa: BLE001
         logger.warning("Harmony analysis failed: %r", e)
         return None, None
@@ -667,7 +690,7 @@ async def process_clip(
 
     # Always run cheap operations for real-time chord/key/BPM updates
     clip_bpm = detect_bpm(tmp_path)
-    clip_key, clip_chord = analyze_harmony(tmp_path)
+    clip_chroma, clip_chord = analyze_harmony(tmp_path)
 
     # Song recognition (ACRCloud) runs only on a subset of chunks
     transcript = ""
@@ -691,6 +714,7 @@ async def process_clip(
     if new_song_started:
         order = (last_song.get("order", -1) + 1) if last_song else 0
         next_clip_count = 1
+        chroma_total = [float(v) for v in clip_chroma] if clip_chroma else [0.0] * 12
         song_doc: Dict[str, Any] = {
             "id": str(uuid.uuid4()),
             "session_id": session_id,
@@ -702,7 +726,8 @@ async def process_clip(
             "raw_lyrics": "",
             "chart": [],
             "key_guess": None,
-            "audio_key": clip_key,
+            "audio_key": settle_key(chroma_total, None),
+            "chroma_total": chroma_total,
             "current_chord": clip_chord,
             "bpm": clip_bpm,
             "refinement_level": 0,
@@ -728,8 +753,13 @@ async def process_clip(
             song_doc["bpm"] = (
                 clip_bpm if not existing else int(round((existing + clip_bpm) / 2))
             )
-        if clip_key:
-            song_doc["audio_key"] = clip_key
+        if clip_chroma:
+            # Songs saved before this change have no running total yet; they start one now.
+            chroma_total = [
+                a + b for a, b in zip(song_doc.get("chroma_total") or [0.0] * 12, clip_chroma)
+            ]
+            song_doc["chroma_total"] = chroma_total
+            song_doc["audio_key"] = settle_key(chroma_total, song_doc.get("audio_key"))
         if clip_chord:
             song_doc["current_chord"] = clip_chord
 
