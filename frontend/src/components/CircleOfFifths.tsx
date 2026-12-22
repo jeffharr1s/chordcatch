@@ -89,12 +89,13 @@ export function CircleOfFifths({ keyGuess, currentChord }: Props) {
     },
     // Keep the gesture only while actually dragging; release/terminate below always clear it.
     onResponderTerminationRequest: () => !drag.current.dragging,
+    // The wheel is only granted for a drag, so no click that follows counts as a tap.
     onResponderGrant: () => {
       drag.current.dragging = true;
+      drag.current.moved = true;
     },
     onResponderMove: (e: GestureResponderEvent) => {
       if (!drag.current.ready) return; // the centre measurement hasn't landed yet
-      drag.current.moved = true;
       const turned = angleAt(e.nativeEvent.pageX, e.nativeEvent.pageY) - drag.current.angle;
       // Shortest signed turn, so crossing the -180/180 seam doesn't jump the wheel.
       const shortTurn = (((turned + 180) % 360) + 360) % 360 - 180;
