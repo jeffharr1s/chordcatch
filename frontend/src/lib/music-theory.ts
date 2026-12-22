@@ -166,3 +166,42 @@ function parseChord(value: string | null | undefined): ParsedKey | null {
     minor: /^m(?!aj)|^min/.test(quality),
   };
 }
+
+// Circle of fifths: slot 0 is C (top) and each step clockwise is a fifth up.
+// Each slot holds a major key (outer ring) and its relative minor (inner ring).
+export const FIFTHS_MAJOR = ["C", "G", "D", "A", "E", "B", "F#", "Db", "Ab", "Eb", "Bb", "F"];
+export const FIFTHS_MINOR = ["Am", "Em", "Bm", "F#m", "C#m", "G#m", "D#m", "Bbm", "Fm", "Cm", "Gm", "Dm"];
+
+export type WheelPosition = { index: number; minor: boolean };
+
+// Where a chord or key sits on the wheel. Only major/minor matters (G7 is under G).
+export function wheelPosition(chord: string | null | undefined): WheelPosition | null {
+  const parsed = parseChord(chord);
+  if (!parsed) return null;
+  // A minor key shares a slot with the major key 3 semitones above it.
+  const majorRoot = parsed.minor ? parsed.rootIndex + 3 : parsed.rootIndex;
+  return { index: (majorRoot * 7) % 12, minor: parsed.minor };
+}
+
+const MAJOR_DEGREES = {
+  intervals: [0, 2, 4, 5, 7, 9, 11],
+  qualities: ["", "m", "m", "", "", "m", "dim"],
+  numerals: ["I", "ii", "iii", "IV", "V", "vi", "vii\u00b0"],
+};
+const MINOR_DEGREES = {
+  intervals: [0, 2, 3, 5, 7, 8, 10],
+  qualities: ["m", "dim", "", "m", "m", "", ""],
+  numerals: ["i", "ii\u00b0", "III", "iv", "v", "VI", "VII"],
+};
+
+// The notes and numbered chords of the key in one wheel slot.
+export function keyDetails({ index, minor }: WheelPosition) {
+  const degrees = minor ? MINOR_DEGREES : MAJOR_DEGREES;
+  const root = (index * 7 + (minor ? 9 : 0)) % 12;
+  const notes = degrees.intervals.map((i) => NOTES[(root + i) % 12]);
+  return {
+    name: minor ? FIFTHS_MINOR[index] : FIFTHS_MAJOR[index],
+    notes,
+    chords: notes.map((note, i) => ({ name: note + degrees.qualities[i], numeral: degrees.numerals[i] })),
+  };
+}
