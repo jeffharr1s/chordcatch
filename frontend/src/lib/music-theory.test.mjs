@@ -9,6 +9,8 @@ import {
   getNextChartChord,
   getScaleNotes,
   parseKey,
+  keyDetails,
+  wheelPosition,
 } from "./music-theory.ts";
 
 test("parses major, minor, and flat keys", () => {
@@ -69,4 +71,21 @@ test("interval labels name each note's role relative to a root", () => {
 
 test("Mixolydian is available for blues and rock over dominant 7th chords", () => {
   assert.deepEqual(getScaleNotes("A", "mixolydian"), ["A", "B", "C#", "D", "E", "F#", "G"]);
+});
+test("places keys and chords on the circle of fifths", () => {
+  assert.deepEqual(wheelPosition("C"), { index: 0, minor: false });
+  assert.deepEqual(wheelPosition("G7"), { index: 1, minor: false });
+  assert.deepEqual(wheelPosition("Am"), { index: 0, minor: true }); // under C
+  assert.deepEqual(wheelPosition("A#"), { index: 10, minor: false }); // shown as Bb
+  assert.equal(wheelPosition(null), null);
+});
+
+test("lists a key's notes and numbered chords", () => {
+  const a = keyDetails({ index: 3, minor: false });
+  assert.deepEqual(a.notes, ["A", "B", "C#", "D", "E", "F#", "G#"]);
+  assert.deepEqual(a.chords.map((c) => c.numeral), ["I", "ii", "iii", "IV", "V", "vi", "vii\u00b0"]);
+  assert.deepEqual(a.chords.map((c) => c.name), ["A", "Bm", "C#m", "D", "E", "F#m", "G#dim"]);
+  const am = keyDetails({ index: 0, minor: true });
+  assert.deepEqual(am.notes, ["A", "B", "C", "D", "E", "F", "G"]);
+  assert.deepEqual(am.chords.map((c) => c.name), ["Am", "Bdim", "C", "Dm", "Em", "F", "G"]);
 });
