@@ -54,6 +54,15 @@ export function CircleOfFifths({ keyGuess, currentChord }: Props) {
   const angleAt = (x: number, y: number) =>
     (Math.atan2(y - drag.current.cy, x - drag.current.cx) * 180) / Math.PI;
 
+  const endDrag = () => {
+    drag.current.dragging = false;
+    // On web the drag's own click fires right after release, before this timer.
+    // Keyboard presses have no pointer-down to reset the flag, so clear it here.
+    setTimeout(() => {
+      drag.current.moved = false;
+    });
+  };
+
   // A press goes to the key under the finger; only once it moves does the wheel take it over.
   const dragHandlers = {
     onStartShouldSetResponderCapture: (e: GestureResponderEvent) => {
@@ -74,8 +83,9 @@ export function CircleOfFifths({ keyGuess, currentChord }: Props) {
     onMoveShouldSetResponderCapture: (e: GestureResponderEvent) => {
       const dx = e.nativeEvent.pageX - drag.current.x;
       const dy = e.nativeEvent.pageY - drag.current.y;
-      // Only take over roughly-horizontal drags; a vertical swipe should scroll the page.
-      return Math.abs(dx) > Math.abs(dy) && Math.hypot(dx, dy) > DRAG_START;
+      // A mouse can turn the wheel in any direction. A vertical touch swipe scrolls the page.
+      const mouse = (e.nativeEvent as { type?: string }).type === "mousemove";
+      return (mouse || Math.abs(dx) > Math.abs(dy)) && Math.hypot(dx, dy) > DRAG_START;
     },
     // Keep the gesture only while actually dragging; release/terminate below always clear it.
     onResponderTerminationRequest: () => !drag.current.dragging,
@@ -94,12 +104,8 @@ export function CircleOfFifths({ keyGuess, currentChord }: Props) {
         setManual({ index, minor: drag.current.minor });
       }
     },
-    onResponderRelease: () => {
-      drag.current.dragging = false;
-    },
-    onResponderTerminate: () => {
-      drag.current.dragging = false;
-    },
+    onResponderRelease: endDrag,
+    onResponderTerminate: endDrag,
   };
 
   const ring = (minor: boolean) => {
