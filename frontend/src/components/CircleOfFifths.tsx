@@ -30,12 +30,27 @@ export function CircleOfFifths({ keyGuess, currentChord }: Props) {
   const [manual, setManual] = useState<WheelPosition | null>(null);
   const songKey = wheelPosition(keyGuess);
   const playing = wheelPosition(currentChord);
-  const top = manual ?? songKey ?? { index: 0, minor: false };
-  const details = keyDetails(top);
+  const top = manual ?? songKey; // null = no key to show yet (don't fake one)
+  const orientation = top ?? { index: 0, minor: false }; // just for laying out the rings
+  const details = top ? keyDetails(top) : null;
 
   const wheel = useRef<React.ComponentRef<typeof View>>(null);
-  // x/y: where the press began. cx/cy: centre of the wheel. angle/index: when the drag took over.
-  const drag = useRef({ x: 0, y: 0, cx: 0, cy: 0, angle: 0, index: 0 });
+  // x/y: where the press began. cx/cy: centre of the wheel, filled in once
+  // measureInWindow resolves. index/minor/angle: frozen at the start of a
+  // drag, so a render mid-gesture (e.g. a new chord coming in) can't retarget
+  // or re-colour it partway through. dragging/moved: gesture lifecycle flags.
+  const drag = useRef({
+    x: 0,
+    y: 0,
+    cx: 0,
+    cy: 0,
+    angle: 0,
+    index: 0,
+    minor: false,
+    ready: false,
+    dragging: false,
+    moved: false,
+  });
   const angleAt = (x: number, y: number) =>
     (Math.atan2(y - drag.current.cy, x - drag.current.cx) * 180) / Math.PI;
 
@@ -44,40 +59,64 @@ export function CircleOfFifths({ keyGuess, currentChord }: Props) {
     onStartShouldSetResponderCapture: (e: GestureResponderEvent) => {
       drag.current.x = e.nativeEvent.pageX;
       drag.current.y = e.nativeEvent.pageY;
+      drag.current.ready = false;
+      drag.current.moved = false;
+      drag.current.index = orientation.index;
+      drag.current.minor = orientation.minor;
       wheel.current?.measureInWindow((x, y, width, height) => {
         drag.current.cx = x + width / 2;
         drag.current.cy = y + height / 2;
+        drag.current.angle = angleAt(drag.current.x, drag.current.y);
+        drag.current.ready = true;
       });
       return false;
     },
-    onMoveShouldSetResponderCapture: (e: GestureResponderEvent) =>
-      Math.hypot(e.nativeEvent.pageX - drag.current.x, e.nativeEvent.pageY - drag.current.y) > DRAG_START,
-    onResponderTerminationRequest: () => false,
+    onMoveShouldSetResponderCapture: (e: GestureResponderEvent) => {
+      const dx = e.nativeEvent.pageX - drag.current.x;
+      const dy = e.nativeEvent.pageY - drag.current.y;
+      // Only take over roughly-horizontal drags; a vertical swipe should scroll the page.
+      return Math.abs(dx) > Math.abs(dy) && Math.hypot(dx, dy) > DRAG_START;
+    },
+    // Keep the gesture only while actually dragging; release/terminate below always clear it.
+    onResponderTerminationRequest: () => !drag.current.dragging,
     onResponderGrant: () => {
-      drag.current.angle = angleAt(drag.current.x, drag.current.y);
-      drag.current.index = top.index;
+      drag.current.dragging = true;
     },
     onResponderMove: (e: GestureResponderEvent) => {
+      if (!drag.current.ready) return; // the centre measurement hasn't landed yet
+      drag.current.moved = true;
       const turned = angleAt(e.nativeEvent.pageX, e.nativeEvent.pageY) - drag.current.angle;
+      // Shortest signed turn, so crossing the -180/180 seam doesn't jump the wheel.
+      const shortTurn = (((turned + 180) % 360) + 360) % 360 - 180;
       // Turning the wheel clockwise brings the key on the left to the top.
-      const index = (((drag.current.index - Math.round(turned / 30)) % 12) + 12) % 12;
-      if (index !== top.index) setManual({ index, minor: top.minor });
+      const index = (((drag.current.index - Math.round(shortTurn / 30)) % 12) + 12) % 12;
+      if (index !== orientation.index || drag.current.minor !== orientation.minor) {
+        setManual({ index, minor: drag.current.minor });
+      }
+    },
+    onResponderRelease: () => {
+      drag.current.dragging = false;
+    },
+    onResponderTerminate: () => {
+      drag.current.dragging = false;
     },
   };
 
   const ring = (minor: boolean) => {
     const { radius, dot } = minor ? INNER : OUTER;
     return (minor ? FIFTHS_MINOR : FIFTHS_MAJOR).map((name, index) => {
-      const angle = (((index - top.index) * 30 - 90) * Math.PI) / 180;
+      const angle = (((index - orientation.index) * 30 - 90) * Math.PI) / 180;
       const lit = playing?.index === index && playing.minor === minor;
-      const isTop = top.index === index && top.minor === minor;
+      const isTop = top !== null && top.index === index && top.minor === minor;
       return (
         <Pressable
           key={name}
           accessibilityRole="button"
           accessibilityState={{ selected: isTop }}
           testID={`fifths-${name}`}
-          onPress={() => setManual({ index, minor })}
+          onPress={() => {
+            if (!drag.current.moved) setManual({ index, minor });
+          }}
           style={[
             styles.key,
             {
@@ -107,23 +146,31 @@ export function CircleOfFifths({ keyGuess, currentChord }: Props) {
           accessibilityRole="button"
           accessibilityLabel="Follow the song's key"
           testID="fifths-auto"
-          onPress={() => setManual(null)}
+          onPress={() => {
+            if (!drag.current.moved) setManual(null);
+          }}
           style={[styles.center, manual && styles.centerManual]}
         >
           <Text style={styles.centerText}>{manual ? "BACK TO\nSONG" : "AUTO"}</Text>
         </Pressable>
       </View>
-      <Text style={styles.heading}>
-        {details.name} · {details.notes.join("  ")}
-      </Text>
-      <View style={styles.chords}>
-        {details.chords.map((chord) => (
-          <View key={chord.numeral} style={styles.chord}>
-            <Text style={styles.numeral}>{chord.numeral}</Text>
-            <Text style={styles.chordName}>{chord.name}</Text>
+      {details ? (
+        <>
+          <Text style={styles.heading}>
+            {details.name} · {details.notes.join("  ")}
+          </Text>
+          <View style={styles.chords}>
+            {details.chords.map((chord) => (
+              <View key={chord.numeral} style={styles.chord}>
+                <Text style={styles.numeral}>{chord.numeral}</Text>
+                <Text style={styles.chordName}>{chord.name}</Text>
+              </View>
+            ))}
           </View>
-        ))}
-      </View>
+        </>
+      ) : (
+        <Text style={styles.heading}>Waiting for a key, or drag the wheel to pick one.</Text>
+      )}
     </View>
   );
 }
