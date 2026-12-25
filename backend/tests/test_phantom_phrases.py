@@ -17,6 +17,22 @@ class StripPhantomPhrasesTests(unittest.TestCase):
         self.assertEqual(strip("Thanks for watching."), "")
         self.assertEqual(strip("Please subscribe to my channel."), "")
 
+    def test_drops_thank_you_variants(self):
+        # Seen live 2026-12-24: "thank you for listening" got through.
+        for junk in (
+            "Thank you for listening.",
+            "Thanks for listening!",
+            "Thank you so much for listening.",
+            "Thank you very much for watching.",
+            "Thank you all for watching",
+            "Thanks everyone for watching.",
+        ):
+            self.assertEqual(strip(junk), "", junk)
+
+    def test_keeps_real_thank_you_lyrics(self):
+        for lyric in ("Thank you for the music", "Thank you", "I was listening for your car"):
+            self.assertEqual(strip(lyric), lyric)
+
     def test_keeps_real_lines_around_junk(self):
         text = (
             "She's going to be a great partner. Thank you for watching! "
