@@ -23,8 +23,10 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import time
 import uuid
+import wave
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -226,7 +228,7 @@ def acrcloud_identify(file_path: str) -> Optional[Dict[str, Any]]:
 # here as they show up in recordings.
 PHANTOM_PHRASES = re.compile(
     r"|".join([
-        r"\bthanks? (you )?(so much )?for watching\b",
+        r"\bthanks? (you )?((all|everyone|guys) )?((so|very) much )?for (watching|listening)\b",
         r"\blike,? (and )?subscribe\b",
         r"\bshare,? and subscribe\b",
         r"\bsubscribe to (my|our|the) channel\b",
@@ -1023,6 +1025,40 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def warm_up_audio() -> None:
+    """Analyse one second of noise so the first real clip isn't slow.
+
+    librosa loads and compiles itself on first use, which took about 12 s on
+    the first clip after a restart and about 1 s on every clip after it.
+    """
+    path = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+            path = tmp.name
+        with wave.open(path, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(22050)
+            wav.writeframes(os.urandom(22050 * 2))
+        detect_bpm(path)
+        analyze_harmony(path)
+        logger.info("Audio analysis is warmed up")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Audio warm-up failed: %r", e)
+    finally:
+        if path:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
+@app.on_event("startup")
+async def start_audio_warm_up():
+    # In the background, so the server answers right away.
+    threading.Thread(target=warm_up_audio, daemon=True).start()
 
 
 @app.on_event("shutdown")
