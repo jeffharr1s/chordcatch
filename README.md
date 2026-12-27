@@ -22,10 +22,11 @@ addressed.
 
 ## What exists today
 
-- **Identify mode:** records audio on a supported mobile device, asks ACRCloud
-  to identify recognized songs, and requests a transcript and chord chart.
-- **AI Listen mode:** requests a transcript and generated chart without
-  identifying the recording through ACRCloud.
+- **Identify mode:** records, transcribes the words, and asks ACRCloud which
+  song it is.
+- **AI Listen mode:** the same, without the song lookup.
+- **Chord chart:** made by Claude when you press Re-structure after recording.
+  Its chords come from the lyrics and title, not from the audio.
 - **Music information:** estimates a key, current chord, and BPM. The UI shows
   chart-derived progression, a scale/fretboard view, and session details.
 - **Sessions:** create, list, open, and delete recording sessions. Song detail
@@ -33,8 +34,7 @@ addressed.
   and setlist PDF export.
 
 These are best-effort estimates, not guaranteed transcription or music theory
-results. The app records rolling 10-second chunks on mobile and uploads them
-to the backend; it is not a continuous low-latency audio analyzer.
+results. The app records in 10-second clips and uploads them to the backend; it is not a continuous low-latency audio analyzer.
 
 ## Recording upload recovery
 
@@ -113,81 +113,94 @@ PLAN.md                     Proposed next MVP choices and acceptance criteria
 ROADMAP.md                  Staged product direction
 ```
 
-## Run the web UI preview
+## Set up on Windows
 
-Use Windows PowerShell:
+You need Python 3.12, Node.js 22.13 or newer, MongoDB and ffmpeg. ffmpeg
+reads the browser's recordings; without it, key, chord and BPM stay empty.
 
-```powershell
-cd D:\dev\claude-code\chordcatch\frontend
-corepack yarn install
-Copy-Item .env.example .env
-```
+Run every block below from the repository folder.
 
-Set `EXPO_PUBLIC_BACKEND_URL` in `frontend/.env` to the backend base URL
-without `/api`. For a browser on the same computer, use
-`http://127.0.0.1:8001`. Then run:
+### 1. Install the prerequisites
 
 ```powershell
-corepack yarn web
-```
-
-Recording works in the browser; choose the microphone under Settings (gear on
-the home page). The home and session screens require the backend to load or
-create sessions.
-
-## Run on a phone with Expo Go
-
-On Windows, you can install the computer prerequisites with:
-
-```powershell
-cd D:\dev\claude-code\chordcatch
 powershell -ExecutionPolicy Bypass -File .\scripts\install-prerequisites.ps1
 ```
 
-Follow the installer and agreement prompts. In the MongoDB installer, select
-**Install MongoD as a Service**. Install Expo Go separately on your phone at
-https://expo.dev/go. The script does not configure the app or provider keys.
+It installs only what is missing. In the MongoDB installer, select **Install
+MongoD as a Service**. Skip this step if you already have all four, or if you
+use a hosted MongoDB such as Atlas and install the other three yourself.
+Open a new PowerShell window afterwards.
 
-1. Make sure the backend is running and reachable from the phone.
-2. Set `EXPO_PUBLIC_BACKEND_URL` in `frontend/.env` to the computer's LAN IP,
-   for example `http://192.168.1.23:8001` (use your actual IP, not this
-   example and not `localhost`).
-3. Start Expo:
-
-   ```powershell
-   cd D:\dev\claude-code\chordcatch\frontend
-   corepack yarn start --lan
-   ```
-
-4. Keep the phone and computer on the same local network, open Expo Go, and
-   scan the QR code. Allow microphone access when prompted.
-
-The phone and computer must have network access to the backend. A local
-firewall may need to allow port 8001. Expo Go compatibility depends on its
-supported Expo SDK; a development build may be needed for native-module
-testing.
-
-## Run the backend locally
-
-The backend reads `backend/.env`. Copy `backend/.env.example` to `.env` and set
-at least `MONGO_URL` and `DB_NAME`; MongoDB must be available at that URL.
-Provider credentials are optional in the code, but transcription, song
-identification, and chart generation need their respective services and
-credentials.
+### 2. Set up and start the backend
 
 ```powershell
-cd D:\dev\claude-code\chordcatch\backend
+cd backend
 Copy-Item .env.example .env
 py -3.12 -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
-python -m uvicorn server:app --reload --host 0.0.0.0 --port 8001
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
-Do not commit either `.env` file. Keep provider secrets in the backend only;
-anything prefixed `EXPO_PUBLIC_` is included in the frontend bundle and is
-public. The backend currently permits all CORS origins, which must be
-restricted before public deployment.
+Open `backend/.env` and add your keys. `MONGO_URL` and `DB_NAME` are required;
+the example values work with a local MongoDB.
+
+| Key | Without it |
+| --- | --- |
+| `OPENAI_API_KEY` | No lyrics |
+| `ANTHROPIC_API_KEY` | Re-structure can't make a chord chart |
+| `ACRCLOUD_*` (three values) | Songs aren't recognised by name |
+
+You pay these services directly for what you use. Transcription with OpenAI
+Whisper costs about $0.36 per hour of recording (checked December 2026).
+
+Then start it, and leave the window open:
+
+```powershell
+cd backend
+.\.venv\Scripts\python.exe -m uvicorn server:app --host 127.0.0.1 --port 8001
+```
+
+### 3. Set up and start the app
+
+In a second PowerShell window:
+
+```powershell
+cd frontend
+corepack yarn install
+Copy-Item .env.example .env
+corepack yarn web
+```
+
+Open http://localhost:8081. Choose the microphone under Settings (the gear on
+the home page).
+
+## Use it from a phone
+
+There is no login. While the backend listens on your network, anyone on it can
+open or delete your sessions and spend your API credits. Only do this on a
+network you trust.
+
+1. Install Expo Go on the phone: https://expo.dev/go
+2. Start the backend with `--host 0.0.0.0` instead of `--host 127.0.0.1`.
+   Windows Firewall may ask to allow port 8001.
+3. In `frontend/.env`, set `EXPO_PUBLIC_BACKEND_URL` to the computer's address
+   on your network, for example `http://192.168.1.23:8001` (`ipconfig` shows it).
+4. In `frontend`, run `corepack yarn start --lan` and scan the QR code. Phone
+   and computer must be on the same network.
+
+Expo Go must support this project's Expo SDK; otherwise a development build is
+needed.
+
+## Your data and keys
+
+- Recordings are kept in `backend/uploads/` until you delete their session.
+  Songs and lyrics are kept in your MongoDB database.
+- Clips go to OpenAI for transcription and, in Identify mode, some go to
+  ACRCloud. Re-structure sends the lyrics and title to Anthropic. A service
+  whose key is not set gets nothing.
+- Keep keys in `backend/.env` only. Anything starting with `EXPO_PUBLIC_` is
+  visible to everyone who can open the app. Never commit a `.env` file.
+- The backend accepts requests from any website (CORS). Restrict that, and add
+  a login and cost limits, before putting it on the internet.
 
 ## API overview
 
@@ -209,35 +222,25 @@ The API is mounted under `/api`:
 
 ## Tests and verification
 
-Frontend checks:
+GitHub Actions runs all of these on every pull request. None of them needs
+keys, a database or the internet.
 
 ```powershell
-cd D:\dev\claude-code\chordcatch\frontend
+cd frontend
 corepack yarn lint
 npx tsc --noEmit
+node --test (Get-ChildItem src -Recurse -Filter *.test.mjs).FullName
 ```
-
-The music-theory helper tests can be run with Node 22:
 
 ```powershell
-node --experimental-strip-types --experimental-default-type=module --test src/lib/music-theory.test.mjs
+cd backend
+$env:MONGO_URL = "mongodb://127.0.0.1:27017"; $env:DB_NAME = "chordcatch_test"
+.\.venv\Scripts\python.exe -m unittest tests.test_clip_upload_idempotency tests.test_whisper tests.test_phantom_phrases tests.test_every_clip tests.test_steady_key -v
 ```
 
-The upload queue and backend idempotency regressions can be run with:
-
-```powershell
-node --experimental-strip-types --experimental-default-type=module --test src/lib/clip-queue.test.mjs src/lib/api-upload.test.mjs
-cd ..\backend
-.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_clip_upload_idempotency.py -v
-```
-
-These are simulated failure tests, not a substitute for testing recording,
-network interruptions and app restarts on a phone with a real MongoDB server.
-
-The existing backend tests use an external preview service by default and
-expect a Linux sample-audio path (`/tmp/audio/sample.mp3`). They are not yet a
-self-contained GitHub Actions test suite. Do not assume they are local or
-offline tests.
+They simulate failures. They don't replace a real recording test.
+`test_chordcatch.py` and `test_iteration3_bpm_pdf.py` are older tests that call
+an old hosted preview server; don't run them.
 
 ## Dependency updates
 

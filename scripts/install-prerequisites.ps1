@@ -56,6 +56,16 @@ if (-not (Get-Command corepack -ErrorAction SilentlyContinue)) {
     Write-Warning 'Corepack was not found. The frontend setup uses corepack yarn; install Corepack before running it.'
 }
 
+if (Get-Command ffmpeg -ErrorAction SilentlyContinue) {
+    Write-Host 'ffmpeg is already available.'
+} else {
+    # Reads the browser's recordings; without it key, chord and BPM stay empty.
+    Install-Package 'Gyan.FFmpeg' 'ffmpeg'
+    if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+        throw 'ffmpeg could not be verified. Open a new PowerShell window and rerun this script.'
+    }
+}
+
 $mongo = Get-Service -Name 'MongoDB' -ErrorAction SilentlyContinue
 if (-not $mongo) {
     Write-Host "`nIn the MongoDB installer choose Complete, then select 'Install MongoD as a Service'."
