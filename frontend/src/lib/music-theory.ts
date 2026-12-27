@@ -192,6 +192,30 @@ const MINOR_DEGREES = {
   numerals: ["i", "ii\u00b0", "III", "iv", "v", "VI", "VII"],
 };
 
+export type ChordNumber = { degree: number; label: string };
+
+// A chord's number in the key, the way bands call them: in G, C is 4 and Em is
+// 6m. Null when there's no key or the chord's root is outside it.
+export function chordNumber(
+  key: string | null | undefined,
+  chord: string | null | undefined,
+): ChordNumber | null {
+  const parsedKey = parseKey(key);
+  const parsedChord = parseChord(chord);
+  if (!parsedKey || !parsedChord) return null;
+  const steps = parsedKey.minor ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11];
+  const degree = steps.indexOf((parsedChord.rootIndex - parsedKey.rootIndex + 12) % 12) + 1;
+  return degree > 0 ? { degree, label: `${degree}${parsedChord.minor ? "m" : ""}` } : null;
+}
+
+// The 1, 4 and 5 chords: what most songs in the key are built on.
+export function mainChords(key: string | null | undefined): string[] {
+  const position = wheelPosition(parseKey(key) ? key : null);
+  if (!position) return [];
+  const { chords } = keyDetails(position);
+  return [chords[0], chords[3], chords[4]].map((chord) => chord.name);
+}
+
 const LETTERS = ["C", "D", "E", "F", "G", "A", "B"];
 const SHARP_ORDER = ["F", "C", "G", "D", "A", "E", "B"];
 const FLAT_ORDER = ["B", "E", "A", "D", "G", "C", "F"];

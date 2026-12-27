@@ -5,12 +5,14 @@ import { CircleOfFifths } from "@/src/components/CircleOfFifths";
 import { useWideLayout } from "@/src/components/SongPanels";
 import { colors, type ChordSection } from "@/src/lib/api";
 import {
+  chordNumber,
   chordTones,
   findCurrentChartIndex,
   intervalLabel,
   getChartProgression,
   getNextChartChord,
   getScaleNotes,
+  mainChords,
   parseKey,
   SCALE_OPTIONS,
   type ScaleName,
@@ -24,6 +26,10 @@ type Props = {
   live?: boolean; // currentChord comes straight from the mic
   heard?: string[]; // chords heard so far, shown until there is a chart
 };
+
+// 1, 4 and 5 each keep one color everywhere, so a repeating pattern is easy to spot.
+const NUMBER_COLORS: Record<number, string> = { 1: "#FFFFFF", 4: "#FACC15", 5: "#7DD3FC" };
+const OTHER_CHORD_COLOR = "#A1A1AA";
 
 const STRINGS = [
   { name: "e", pitch: 4 },
@@ -211,6 +217,11 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart, live = false
   // Computer screens: this card is the right-hand panel, so it can be larger.
   const wide = useWideLayout();
 
+  const numberOf = (chord: string | null) => chordNumber(keyGuess, chord);
+  // Without a key there are no numbers, so every chord stays plain.
+  const colorOf = (chord: string | null) =>
+    parsedKey ? { color: NUMBER_COLORS[numberOf(chord)?.degree ?? 0] ?? OTHER_CHORD_COLOR } : null;
+
   const progressionChords = progression.map((chord, index) => (
     <React.Fragment key={`${chord}-${index}`}>
       {index > 0 ? <Text style={styles.progressionSeparator}>|</Text> : null}
@@ -219,9 +230,11 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart, live = false
           styles.progressionChord,
           wide && styles.progressionChordWide,
           index === currentIndex && styles.progressionChordCurrent,
+          colorOf(chord),
         ]}
       >
         {chord}
+        {numberOf(chord) ? <Text style={styles.progressionNumber}> {numberOf(chord)?.label}</Text> : null}
       </Text>
     </React.Fragment>
   ));
@@ -229,16 +242,34 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart, live = false
   return (
     <View style={[styles.card, wide && styles.cardWide]} testID="jam-callout">
       <View style={styles.chordRow}>
-        <View style={[styles.currentChord, wide && styles.currentChordWide]}>
+        <View style={[styles.chordTile, styles.currentTile]}>
           <Text style={styles.label}>{live ? "CURRENT · LIVE" : "CURRENT"}</Text>
-          <Text style={[styles.currentValue, wide && styles.currentValueWide]} testID="current-chord">
-            {currentChord ?? "—"}
-          </Text>
+          <View style={styles.chordValueRow}>
+            <Text style={[styles.chordValue, colorOf(currentChord)]} testID="current-chord">
+              {currentChord ?? "—"}
+            </Text>
+            <Text style={[styles.chordNumber, colorOf(currentChord)]}>{numberOf(currentChord)?.label}</Text>
+          </View>
         </View>
-        <View style={styles.nextChord}>
+        <View style={styles.chordTile}>
           <Text style={styles.label}>NEXT IN CHART</Text>
-          <Text style={styles.nextValue}>{nextChord ?? "—"}</Text>
+          <View style={styles.chordValueRow}>
+            <Text style={[styles.chordValue, colorOf(nextChord)]}>{nextChord ?? "—"}</Text>
+            <Text style={[styles.chordNumber, colorOf(nextChord)]}>{numberOf(nextChord)?.label}</Text>
+          </View>
         </View>
+        {parsedKey ? (
+          <View style={styles.mainChords} testID="main-chords">
+            <Text style={styles.label}>MAIN CHORDS IN {displayKey}</Text>
+            <View style={styles.mainChordRow}>
+              {mainChords(keyGuess).map((chord) => (
+                <Text key={chord} style={[styles.mainChord, colorOf(chord)]}>
+                  {numberOf(chord)?.degree} = {chord}
+                </Text>
+              ))}
+            </View>
+          </View>
+        ) : null}
       </View>
 
       {/* Computer: key and tempo are already above the lyrics on the left. */}
@@ -383,25 +414,14 @@ const styles = StyleSheet.create({
   },
   // Sized so the whole panel, legend included, fits a maximised browser window.
   cardWide: { padding: 14, marginTop: 0 },
-  currentChordWide: { minHeight: 92, paddingHorizontal: 18 },
-  currentValueWide: { fontSize: 52, lineHeight: 58 },
   sectionWide: { marginTop: 12 },
   progressionChordWide: { fontSize: 22 },
   progressionWrap: { flexWrap: "wrap", rowGap: 8 },
-  chordRow: { flexDirection: "row", alignItems: "center", gap: 12 },
-  currentChord: {
-    flex: 1,
-    minHeight: 88,
+  chordRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 },
+  chordTile: {
+    minWidth: 124,
     justifyContent: "center",
-    paddingHorizontal: 14,
-    borderRadius: 14,
-    backgroundColor: "#E8E3D9",
-  },
-  nextChord: {
-    minWidth: 94,
-    alignItems: "center",
-    justifyContent: "center",
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     minHeight: 68,
     borderRadius: 14,
     backgroundColor: "#292725",
@@ -409,8 +429,13 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   label: { color: colors.amber, fontSize: 9, fontWeight: "800", letterSpacing: 1.4 },
-  currentValue: { color: "#171615", fontSize: 40, fontWeight: "900", marginTop: 2 },
-  nextValue: { color: colors.text, fontSize: 25, fontWeight: "800", marginTop: 4 },
+  currentTile: { borderColor: colors.amber, borderWidth: 2 },
+  chordValueRow: { flexDirection: "row", alignItems: "baseline", gap: 8, marginTop: 2 },
+  chordValue: { color: colors.text, fontSize: 28, fontWeight: "800" },
+  chordNumber: { color: colors.textDim, fontSize: 16, fontWeight: "700" },
+  mainChords: { paddingHorizontal: 4 },
+  mainChordRow: { flexDirection: "row", gap: 14, marginTop: 8 },
+  mainChord: { color: colors.text, fontSize: 16, fontWeight: "700" },
   metaRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -430,9 +455,9 @@ const styles = StyleSheet.create({
   sectionTitle: { color: colors.textDim, fontSize: 10, fontWeight: "800", letterSpacing: 1.2 },
   progressionRow: { flexDirection: "row", alignItems: "center", gap: 9, paddingTop: 10 },
   progressionChord: { color: colors.text, fontSize: 17, fontWeight: "700" },
+  progressionNumber: { fontSize: 12, fontWeight: "600" },
   progressionChordCurrent: {
-    color: colors.amber,
-    backgroundColor: "rgba(245,158,11,0.16)",
+    backgroundColor: "rgba(245,158,11,0.30)",
     borderRadius: 6,
     paddingHorizontal: 6,
     overflow: "hidden",

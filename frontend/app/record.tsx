@@ -65,7 +65,7 @@ export default function RecordScreen() {
   const [permError, setPermError] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
-  const [uploading, setUploading] = useState(false);
+  const [restructuring, setRestructuring] = useState(false);
   const [queuePending, setQueuePending] = useState(0);
   const [transitioning, setTransitioning] = useState(false);
   const [recordingError, setRecordingError] = useState<string | null>(null);
@@ -389,7 +389,7 @@ export default function RecordScreen() {
         <Waveform active={recording} compact level={meterLevel(recorderState.metering)} />
         <TopRecordButton
           recording={recording}
-          busy={uploading || queuePending > 0}
+          busy={restructuring || queuePending > 0}
           onPress={handleStart}
           disabled={!!permError || (!recording && !!recordingError) || transitioning}
         />
@@ -499,21 +499,22 @@ export default function RecordScreen() {
                     <Pressable
                       testID={`refine-song-${song.id}`}
                       style={styles.refineBtn}
+                      disabled={restructuring}
                       onPress={async () => {
                         try {
-                          setUploading(true);
+                          setRestructuring(true);
                           const refined = await api.refineSong(song.id);
                           setSongs((prev) => reconcileSong(prev, refined));
                         } catch (e) {
                           showRestructureError(e);
                         } finally {
-                          setUploading(false);
+                          setRestructuring(false);
                         }
                       }}
                     >
                       <Feather name="zap" size={14} color={colors.amber} />
                       <Text style={styles.refineText}>
-                        Re-structure with all lyrics so far
+                        {restructuring ? "Re-structuring…" : "Re-structure with all lyrics so far"}
                       </Text>
                     </Pressable>
                   )}
