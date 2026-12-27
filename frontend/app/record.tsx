@@ -447,6 +447,7 @@ export default function RecordScreen() {
                   testID={`session-song-card-${idx}`}
                 >
                   <SongPanels
+                    follow={recording}
                     header={
                       <View style={styles.songHead}>
                         <View style={{ flex: 1 }}>

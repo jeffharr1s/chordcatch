@@ -1,6 +1,7 @@
 import React from "react";
 import { Platform, StyleSheet, Text, View, type TextStyle } from "react-native";
 
+import { usePanelSize } from "@/src/components/SongPanels";
 import { colors } from "@/src/lib/api";
 import type { ChordSection } from "@/src/lib/api";
 
@@ -17,6 +18,9 @@ const MONO = Platform.select({
   default: "monospace",
 }) as string;
 
+// Chords and lyrics scale together, so each chord stays over its word.
+const TEXT_SCALE = { mini: 0.8, normal: 1, large: 1.5 };
+
 // Spaces place each chord over its word. Browsers squeeze them on one-line text.
 const KEEP_SPACES = Platform.select({ web: { whiteSpace: "pre" }, default: {} }) as TextStyle;
 
@@ -26,12 +30,17 @@ export function ChordLyricView({
   refinementLevel,
   compact,
 }: Props) {
+  const scale = TEXT_SCALE[usePanelSize()];
+  const sized = (size: number, lineHeight: number) => ({
+    fontSize: size * scale,
+    lineHeight: lineHeight * scale,
+  });
   if (!sections || sections.length === 0) {
     if (rawLyrics && rawLyrics.trim().length > 0) {
       return (
         <View style={styles.fallback} testID="live-transcription-view">
           <Text style={styles.fallbackLabel}>STREAM</Text>
-          <Text style={[styles.fallbackText, { fontFamily: MONO }]}>
+          <Text style={[styles.fallbackText, sized(14, 22), { fontFamily: MONO }]}>
             {rawLyrics}
           </Text>
         </View>
@@ -64,14 +73,14 @@ export function ChordLyricView({
               testID={`chord-line-${sIdx}-${lIdx}`}
             >
               <Text
-                style={[styles.chords, KEEP_SPACES, { fontFamily: MONO }]}
+                style={[styles.chords, KEEP_SPACES, sized(15, 20), { fontFamily: MONO }]}
                 numberOfLines={1}
                 ellipsizeMode="clip"
               >
                 {ln.chords || " "}
               </Text>
               <Text
-                style={[styles.lyrics, { fontFamily: MONO }]}
+                style={[styles.lyrics, sized(15, 22), { fontFamily: MONO }]}
                 numberOfLines={2}
               >
                 {ln.lyrics || " "}

@@ -32,7 +32,11 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 ## Current status
 
-**Waiting on:** the human's check of `main` (0.9d circle of fifths, lyrics service picker, delete and Re-structure, 0.12 live chord). Next: 0.10, then the practice player (P1-P6), then 0.8 and 0.11-0.13.
+2026-12-27: test recordings erased from GitHub history (old pull-request copies need GitHub Support). Re-structure needs credit on the Anthropic API account. Merged: chord numbers and colors; resizable panels (B20).
+
+**Waiting on:** the human's check of `main` (panels, chord numbers, 0.12 live chord, circle of fifths, lyrics service picker, delete, Re-structure).
+
+**Next, approved 2026-12-27:** neck highlights that move with the key (B22), then finger positions (P5). Then the pop-out window (B21), 0.10 and P1.
 
 ## Items
 
