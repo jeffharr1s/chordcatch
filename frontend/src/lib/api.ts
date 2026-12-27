@@ -113,15 +113,18 @@ export const api = {
     });
   },
   async listSessions(): Promise<Session[]> {
-    const res = await fetch(`${BASE}/api/sessions`);
-    return json<Session[]>(res);
+    return requestWithTimeout(`${BASE}/api/sessions`, {}, 15000, json<Session[]>);
   },
   async getSession(id: string): Promise<{ session: Session; songs: Song[] }> {
-    const res = await fetch(`${BASE}/api/sessions/${id}`);
-    return json(res);
+    return requestWithTimeout(
+      `${BASE}/api/sessions/${id}`,
+      {},
+      15000,
+      json<{ session: Session; songs: Song[] }>,
+    );
   },
   async deleteSession(id: string): Promise<void> {
-    await fetch(`${BASE}/api/sessions/${id}`, { method: "DELETE" });
+    await json(await fetch(`${BASE}/api/sessions/${id}`, { method: "DELETE" }));
   },
   async uploadClip(
     sessionId: string,
