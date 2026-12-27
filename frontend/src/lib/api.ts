@@ -69,9 +69,21 @@ async function requestWithTimeout<T>(
   }
 }
 
+// The backend explains failures as {"detail": "..."}; validation errors use a list instead.
+function serverDetail(text: string): string | null {
+  try {
+    const detail: unknown = JSON.parse(text)?.detail;
+    return typeof detail === "string" ? detail : null;
+  } catch {
+    return null;
+  }
+}
+
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const text = await res.text();
+    const detail = serverDetail(text);
+    if (detail) throw new Error(detail);
     throw new Error(`API ${res.status}: ${text.slice(0, 200)}`);
   }
   return (await res.json()) as T;
