@@ -10,6 +10,7 @@ import {
   getNextChartChord,
   getScaleNotes,
   parseKey,
+  positionFrets,
   keyDetails,
   mainChords,
   wheelPosition,
@@ -129,4 +130,11 @@ test("lists the 1, 4 and 5 chords of a key", () => {
   assert.deepEqual(mainChords("Gm"), ["Gm", "Cm", "Dm"]);
   assert.deepEqual(mainChords("A# major"), ["Bb", "Eb", "F"]);
   assert.deepEqual(mainChords(null), []);
+});
+
+test("playing positions move with the key", () => {
+  assert.deepEqual(positionFrets("Am", 12), [3, 5, 8, 10, 12]);
+  assert.deepEqual(positionFrets("C", 12), [3, 5, 8, 10, 12]);
+  assert.deepEqual(positionFrets("G", 12), [3, 5, 7, 10, 12]);
+  assert.deepEqual(positionFrets(null, 12), []);
 });

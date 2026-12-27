@@ -14,6 +14,7 @@ import {
   getScaleNotes,
   mainChords,
   parseKey,
+  positionFrets,
   SCALE_OPTIONS,
   type ScaleName,
 } from "@/src/lib/music-theory";
@@ -51,16 +52,15 @@ type FretboardProps = {
   root: string; // highlighted in amber
   label: (note: string) => string; // text inside each dot
   wide: boolean;
+  positions: Set<number>; // frets with a soft "put your hand here" band
 };
 
 // Note on the low E string at fret n, shown under the marker frets as a landmark.
 const lowENote = (fret: number) => CHROMATIC_NOTES[(4 + fret) % 12];
 
-function Fretboard({ notes, root, label, wide }: FretboardProps) {
+function Fretboard({ notes, root, label, wide, positions }: FretboardProps) {
   // Computer: frets stretch to fill the panel and dots get bigger. Phone: fixed width, scrolls sideways.
   const cell = wide ? styles.fretCellWide : styles.fretCell;
-  const markerStyle = (fret: number) =>
-    fret === OCTAVE_FRET ? styles.octaveCell : INLAY_FRETS.has(fret) ? styles.inlayCell : null;
 
   const neck = (
     <View style={wide ? styles.neckWide : undefined}>
@@ -70,12 +70,12 @@ function Fretboard({ notes, root, label, wide }: FretboardProps) {
           {Array.from({ length: FRET_COUNT }, (_, fretIndex) => {
             const fret = fretIndex + 1;
             const note = CHROMATIC_NOTES[(string.pitch + fret) % 12];
-            const isRoot = note === root;
+            const tone = toneStyle(intervalLabel(root, note));
             return (
-              <View key={fret} style={[cell, markerStyle(fret)]}>
+              <View key={fret} style={[cell, positions.has(fret) && styles.positionCell]}>
                 {notes.has(note) ? (
-                  <View style={[styles.noteDot, wide && styles.noteDotWide, isRoot && styles.rootDot]}>
-                    <Text style={[styles.noteText, wide && styles.noteTextWide, isRoot && styles.rootText]}>
+                  <View style={[styles.noteDot, wide && styles.noteDotWide, tone]}>
+                    <Text style={[styles.noteText, wide && styles.noteTextWide, tone === styles.otherDot && styles.otherText]}>
                       {label(note)}
                     </Text>
                   </View>
@@ -132,16 +132,27 @@ function Fretboard({ notes, root, label, wide }: FretboardProps) {
   );
 }
 
+// Root, 3rd and 5th each get a color; everything else stays in the background.
+function toneStyle(interval: string) {
+  if (interval === "R") return styles.rootDot;
+  if (interval === "3" || interval === "b3") return styles.thirdDot;
+  if (interval === "5") return styles.fifthDot;
+  return styles.otherDot;
+}
+
 function Legend({ view, labels }: { view: NeckView; labels: LabelMode }) {
   const what = view === "chord" ? "chord" : "scale";
   return (
     <View style={styles.legend}>
       <LegendItem dot={styles.rootDot} text={view === "chord" ? "Chord root" : "Key root"} />
-      <LegendItem dot={null} text={view === "chord" ? "Other chord notes" : "Other scale notes"} />
+      <LegendItem dot={styles.thirdDot} text="3rd" />
+      <LegendItem dot={styles.fifthDot} text="5th" />
+      <LegendItem dot={styles.otherDot} text={view === "chord" ? "Other chord notes" : "Other scale notes"} />
       <View style={styles.legendItem}>
-        <View style={[styles.legendSwatch, styles.octaveCell]} />
-        <Text style={styles.legendText}>12 •• = octave: the pattern repeats from here</Text>
+        <View style={[styles.legendSwatch, styles.positionCell]} />
+        <Text style={styles.legendText}>Shaded = places to put your hand in this key</Text>
       </View>
+      <Text style={styles.legendText}>12 •• = the pattern repeats from here</Text>
       <Text style={styles.legendText}>
         Amber fret numbers = the dots on your neck · bottom row = note on the low E string
       </Text>
@@ -212,6 +223,7 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart, live = false
   const displayKey = keyGuess?.trim() || "—";
   const scaleNotes = getScaleNotes(keyGuess, activeScale);
   const tones = chordTones(currentChord);
+  const positions = new Set(positionFrets(keyGuess, FRET_COUNT));
   const [neckView, setNeckView] = useState<NeckView>("scale");
   const [labelMode, setLabelMode] = useState<LabelMode>("notes");
   // Computer screens: this card is the right-hand panel, so it can be larger.
@@ -349,6 +361,7 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart, live = false
                   {tones.map((t) => `${t.note} (${t.role})`).join("  ·  ")}
                 </Text>
                 <Fretboard
+                  positions={positions}
                   notes={new Set(tones.map((t) => t.note))}
                   root={tones[0].note}
                   label={(note) => (labelMode === "intervals" ? intervalLabel(tones[0].note, note) : note)}
@@ -391,6 +404,7 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart, live = false
           <>
             <Text style={styles.scaleNotes}>{scaleNotes.join("  ·  ")}</Text>
             <Fretboard
+              positions={positions}
               notes={new Set(scaleNotes)}
               root={parsedKey.root}
               label={(note) => (labelMode === "intervals" ? intervalLabel(parsedKey.root, note) : note)}
@@ -430,6 +444,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 12,
     minHeight: 68,
+    paddingVertical: 8,
     borderRadius: 14,
     backgroundColor: "#292725",
     borderWidth: 1,
@@ -513,17 +528,14 @@ const styles = StyleSheet.create({
   },
   rootDot: { backgroundColor: colors.amber },
   noteText: { color: "#171615", fontSize: 8, fontWeight: "800" },
-  rootText: { color: "#171615" },
+  thirdDot: { backgroundColor: "#F472B6" },
+  fifthDot: { backgroundColor: "#4ADE80" },
+  otherDot: { backgroundColor: "#3F3F46" },
+  otherText: { color: "#E4E4E7" },
   fretNumbers: { flexDirection: "row", alignItems: "center", height: 22 },
   fretNumber: { width: 31, color: colors.textDim, fontSize: 9, textAlign: "center" },
   neckWide: { width: "100%" },
-  octaveCell: {
-    backgroundColor: "rgba(245,158,11,0.10)",
-    borderLeftWidth: 2,
-    borderRightWidth: 2,
-    borderColor: "rgba(245,158,11,0.55)",
-  },
-  inlayCell: { backgroundColor: "rgba(245,158,11,0.045)" },
+  positionCell: { backgroundColor: "rgba(125,211,252,0.14)" },
   inlayFretNumber: { color: colors.amber, fontWeight: "700" },
   landmarkNote: { color: colors.textDim, fontWeight: "700" },
   neckControls: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginBottom: 12 },
