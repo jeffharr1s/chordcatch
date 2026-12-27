@@ -22,7 +22,7 @@ import { ShareChartButton } from "@/src/components/ShareChartButton";
 import { api, colors, type Session, type Song } from "@/src/lib/api";
 import { downloadPdf } from "@/src/lib/file-sharing";
 import { goBack } from "@/src/lib/navigation";
-import { showAlert } from "@/src/lib/show-alert";
+import { showAlert, showRestructureError } from "@/src/lib/show-alert";
 
 export default function SessionDetail() {
   const router = useRouter();
@@ -56,6 +56,8 @@ export default function SessionDetail() {
     try {
       const updated = await api.refineSong(songId);
       setSongs((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    } catch (e) {
+      showRestructureError(e);
     } finally {
       setRefining(null);
     }

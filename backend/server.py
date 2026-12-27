@@ -473,6 +473,10 @@ def _extract_json(raw: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+class ChartError(Exception):
+    """No usable chart. The message is shown to the user."""
+
+
 async def generate_chord_chart(
     *,
     lyrics: str,
@@ -480,8 +484,9 @@ async def generate_chord_chart(
     artist: Optional[str],
     refinement_level: int,
 ) -> Dict[str, Any]:
+    """Return {"key", "sections"} with at least one section, or raise ChartError."""
     if not ANTHROPIC_API_KEY:
-        return {"key": None, "sections": []}
+        raise ChartError("ANTHROPIC_API_KEY is not set in backend/.env.")
 
     if refinement_level >= 2:
         instruction = (
@@ -512,7 +517,8 @@ async def generate_chord_chart(
     # the higher-quality Sonnet. This roughly halves the wait while recording.
     fast = refinement_level < 2
     model = "claude-haiku-4-5-20251001" if fast else "claude-sonnet-4-6"
-    max_tokens = 1200 if fast else 2000
+    # A whole song's chart needs far more than 2000 tokens; only used ones cost money.
+    max_tokens = 1200 if fast else 8000
 
     try:
         ant = AsyncAnthropic(api_key=ANTHROPIC_API_KEY)
@@ -525,9 +531,13 @@ async def generate_chord_chart(
         raw = message.content[0].text if message.content else ""
     except Exception as e:  # noqa: BLE001
         logger.warning("Claude chord generation failed: %s", e)
-        return {"key": None, "sections": []}
+        raise ChartError("Claude could not be reached or refused the request.") from e
 
-    parsed = _extract_json(raw) or {}
+    if message.stop_reason == "max_tokens":
+        raise ChartError("This song is too long: Claude's chart was cut off.")
+    parsed = _extract_json(raw)
+    if not isinstance(parsed, dict):
+        parsed = {}
     sections = parsed.get("sections") or []
     cleaned: List[Dict[str, Any]] = []
     for s in sections:
@@ -548,6 +558,8 @@ async def generate_chord_chart(
             cleaned.append(
                 {"section": str(s.get("section") or "Section"), "lines": cleaned_lines}
             )
+    if not cleaned:
+        raise ChartError("Claude's reply did not contain a usable chart.")
     return {"key": parsed.get("key"), "sections": cleaned}
 
 
@@ -928,13 +940,20 @@ async def refine_song(song_id: str):
         raise HTTPException(status_code=404, detail="Song not found")
 
     new_level = 2
-    chart_payload = await generate_chord_chart(
-        lyrics=song.get("raw_lyrics", ""),
-        title=song.get("title"),
-        artist=song.get("artist"),
-        refinement_level=new_level,
-    )
-    song["chart"] = chart_payload.get("sections", [])
+    try:
+        chart_payload = await generate_chord_chart(
+            lyrics=song.get("raw_lyrics", ""),
+            title=song.get("title"),
+            artist=song.get("artist"),
+            refinement_level=new_level,
+        )
+    except ChartError as e:
+        # Nothing is saved, so the chart the song already has stays.
+        raise HTTPException(
+            status_code=502 if ANTHROPIC_API_KEY else 503,
+            detail=f"{e} Your chart was not changed.",
+        ) from e
+    song["chart"] = chart_payload["sections"]
     song["key_guess"] = song.get("audio_key") or chart_payload.get("key")
     song["refinement_level"] = new_level
     song["updated_at"] = now_iso()
