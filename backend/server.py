@@ -65,6 +65,7 @@ ACR_HOST = os.environ.get("ACRCLOUD_HOST", "")
 ACR_KEY = os.environ.get("ACRCLOUD_ACCESS_KEY", "")
 ACR_SECRET = os.environ.get("ACRCLOUD_ACCESS_SECRET", "")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 
 client = AsyncIOMotorClient(MONGO_URL)
@@ -255,15 +256,55 @@ def strip_phantom_phrases(text: str) -> str:
     return " ".join(kept)
 
 
+# Services that can turn a clip into lyrics, best value first: the first one
+# with a key is used until the user picks another in Settings. Costs are rough
+# US dollars per hour of recording, shown for reference (checked 2026-12-24).
+class Transcriber(BaseModel):
+    id: str
+    provider: str
+    label: str
+    model: str
+    cost_per_hour: float
+
+
+TRANSCRIBERS = [
+    Transcriber(id="groq-turbo", provider="groq", label="Groq: Whisper Large v3 Turbo",
+                model="whisper-large-v3-turbo", cost_per_hour=0.04),
+    Transcriber(id="groq-large", provider="groq", label="Groq: Whisper Large v3",
+                model="whisper-large-v3", cost_per_hour=0.11),
+    Transcriber(id="openai-mini", provider="openai", label="OpenAI: GPT-4o mini Transcribe",
+                model="gpt-4o-mini-transcribe", cost_per_hour=0.18),
+    Transcriber(id="openai-whisper", provider="openai", label="OpenAI: Whisper",
+                model="whisper-1", cost_per_hour=0.36),
+]
+
+
+def transcriber_key(option: Transcriber) -> str:
+    return GROQ_API_KEY if option.provider == "groq" else OPENAI_API_KEY
+
+
+async def current_transcriber() -> Optional[Transcriber]:
+    """The user's choice if its key is set, else the first option with a key."""
+    usable = [t for t in TRANSCRIBERS if transcriber_key(t)]
+    saved = await db.settings.find_one({"_id": "app"}) or {}
+    chosen = [t for t in usable if t.id == saved.get("transcriber")]
+    return next(iter(chosen + usable), None)
+
+
 async def whisper_transcribe(file_path: str) -> str:
-    if not OPENAI_API_KEY:
-        return ""
     try:
-        oai = AsyncOpenAI(api_key=OPENAI_API_KEY)
+        option = await current_transcriber()
+        if option is None:
+            return ""
+        # Groq accepts the same requests as OpenAI, at its own address.
+        oai = AsyncOpenAI(
+            api_key=transcriber_key(option),
+            base_url="https://api.groq.com/openai/v1" if option.provider == "groq" else None,
+        )
         with open(file_path, "rb") as fh:
             result = await oai.audio.transcriptions.create(
                 file=fh,
-                model="whisper-1",
+                model=option.model,
                 response_format="json",
                 # Without this Whisper guesses the language per clip and
                 # sometimes writes music as Korean/Japanese text.
@@ -517,6 +558,48 @@ async def root():
 @api_router.get("/clip-upload-capabilities")
 async def clip_upload_capabilities():
     return {"protocol": 1}
+
+
+class TranscriberOption(BaseModel):
+    id: str
+    label: str
+    cost_per_hour: float
+    available: bool  # its API key is set in backend/.env
+    key_name: str
+
+
+class TranscriberSetting(BaseModel):
+    selected: Optional[str]
+    options: List[TranscriberOption]
+
+
+class TranscriberChoice(BaseModel):
+    id: str
+
+
+@api_router.get("/settings/transcriber", response_model=TranscriberSetting)
+async def get_transcriber():
+    current = await current_transcriber()
+    return TranscriberSetting(
+        selected=current.id if current else None,
+        options=[
+            TranscriberOption(
+                id=t.id, label=t.label, cost_per_hour=t.cost_per_hour,
+                available=bool(transcriber_key(t)), key_name=f"{t.provider.upper()}_API_KEY",
+            )
+            for t in TRANSCRIBERS
+        ],
+    )
+
+
+@api_router.put("/settings/transcriber", response_model=TranscriberSetting)
+async def set_transcriber(body: TranscriberChoice):
+    if not any(t.id == body.id and transcriber_key(t) for t in TRANSCRIBERS):
+        raise HTTPException(status_code=400, detail="That service is unknown or has no API key")
+    await db.settings.update_one(
+        {"_id": "app"}, {"$set": {"transcriber": body.id}}, upsert=True
+    )
+    return await get_transcriber()
 
 
 @api_router.post("/sessions", response_model=SessionOut)

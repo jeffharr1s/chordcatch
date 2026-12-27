@@ -31,6 +31,17 @@ export type Session = {
   song_count: number;
 };
 
+export type TranscriberSetting = {
+  selected: string | null;
+  options: {
+    id: string;
+    label: string;
+    cost_per_hour: number;
+    available: boolean;
+    key_name: string;
+  }[];
+};
+
 export type ClipResult = {
   session_id: string;
   song: Song;
@@ -174,6 +185,23 @@ export const api = {
         }
         throw new Error("Invalid clip upload status response");
       },
+    );
+  },
+  async getTranscriber(): Promise<TranscriberSetting> {
+    return requestWithTimeout(
+      `${BASE}/api/settings/transcriber`, {}, 15000, json<TranscriberSetting>,
+    );
+  },
+  async setTranscriber(id: string): Promise<TranscriberSetting> {
+    return requestWithTimeout(
+      `${BASE}/api/settings/transcriber`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      },
+      15000,
+      json<TranscriberSetting>,
     );
   },
   async refineSong(songId: string): Promise<Song> {
