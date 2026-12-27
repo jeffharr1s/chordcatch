@@ -32,11 +32,11 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 ## Current status
 
-2026-12-27: test recordings erased from GitHub history (old pull-request copies need GitHub Support). Re-structure needs credit on the Anthropic API account. Merged: chord numbers and colors; resizable panels (B20).
+2026-12-27: test recordings erased from GitHub history (old pull-request copies need GitHub Support). Re-structure needs credit on the Anthropic API account. Merged: chord numbers and colors; resizable panels (B20); neck highlights (B22); finger positions (P5).
 
-**Waiting on:** the human's check of `main` (panels, chord numbers, 0.12 live chord, circle of fifths, lyrics service picker, delete, Re-structure).
+**Waiting on:** the human's check of `main` (panels, chord numbers, neck highlights, finger positions, 0.12 live chord, circle of fifths, lyrics service picker, delete, Re-structure).
 
-**Next, approved 2026-12-27:** neck highlights that move with the key (B22), then finger positions (P5). Then the pop-out window (B21), 0.10 and P1.
+**Next:** the pop-out window (B21), then 0.10 and P1.
 
 ## Items
 
@@ -112,7 +112,7 @@ knows. If results are poor, improve detection before building more on top.
   - *Test:* play at 70% with your guitar in tune. **Pass:** slower, same pitch, timeline still in step. **Broken:** pitch drops or chords drift.
 - [ ] **P4 Loop a section.** Set A, Set B, "loop this chord change" (current and next block) and Clear; the loop is shaded on the timeline and works at any speed. Not saved in this version.
   - *Test:* loop a two-chord change at 60% for a minute. **Pass:** repeats reliably with no drift. **Broken:** runs past B or stops. A tiny gap at the repeat is acceptable.
-- [ ] **P5 Where to put your fingers.** A third neck view, Chord shape: string, fret and finger number, with muted and open strings (adds fret 0 to the neck). One common open shape where there is one, plus E-shape and A-shape barre chords, major and minor; others say "no shape yet". Tests check every shape against `chordTones()`.
+- [ ] **P5 Where to put your fingers.** (Built 2026-12-27 as a chord box in a Fingers view; waiting on the human's test.) A third neck view, Chord shape: string, fret and finger number, with muted and open strings (adds fret 0 to the neck). One common open shape where there is one, plus E-shape and A-shape barre chords, major and minor; others say "no shape yet". Tests check every shape against `chordTones()`.
   - *Test:* step through G, C, D, Em, Bm. **Pass:** each shape is playable and sounds right. **Broken:** a wrong note or an impossible shape.
 - [ ] **P6 Mic recordings in the same player.** Record the whole take continuously alongside the 10-second clips, upload it at Stop and run it through P1's analysis. Delivers most of roadmap item 5. *Design check before code:* several songs in one recording, very long takes, tab closed before upload. Its pass/fail live check is written at that design check and must cover a failed upload (the take must not be lost silently).
 

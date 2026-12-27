@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { FingerView } from "@/src/components/FingerView";
 import { CircleOfFifths } from "@/src/components/CircleOfFifths";
 import { usePanelSize, useWideLayout } from "@/src/components/SongPanels";
 import { colors, type ChordSection } from "@/src/lib/api";
@@ -140,7 +141,7 @@ function toneStyle(interval: string) {
   return styles.otherDot;
 }
 
-function Legend({ view, labels }: { view: NeckView; labels: LabelMode }) {
+function Legend({ view, labels }: { view: "scale" | "chord"; labels: LabelMode }) {
   const what = view === "chord" ? "chord" : "scale";
   return (
     <View style={styles.legend}>
@@ -205,7 +206,7 @@ function Toggle<T extends string>({
   );
 }
 
-type NeckView = "scale" | "chord" | "circle";
+type NeckView = "scale" | "chord" | "circle" | "fingers";
 type LabelMode = "notes" | "intervals";
 export function ChordInsights({ keyGuess, currentChord, bpm, chart, live = false, heard = [] }: Props) {
   const charted = useMemo(() => getChartProgression(chart), [chart]);
@@ -329,13 +330,14 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart, live = false
             options={[
               { value: "scale", label: "Scale" },
               { value: "chord", label: "Chord tones (arpeggio)" },
+              { value: "fingers", label: "Fingers" },
               { value: "circle", label: "Circle of fifths" },
             ]}
             value={neckView}
             onChange={setNeckView}
           />
           {/* Notes/Intervals labels the neck, so the circle has no use for it. */}
-          {neckView === "circle" ? null : (
+          {neckView === "circle" || neckView === "fingers" ? null : (
             <Toggle
               options={[
                 { value: "notes", label: "Notes" },
@@ -346,7 +348,9 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart, live = false
             />
           )}
         </View>
-        {neckView === "circle" ? (
+        {neckView === "fingers" ? (
+          <FingerView currentChord={currentChord} chords={[...progression, ...mainChords(keyGuess)]} />
+        ) : neckView === "circle" ? (
           <CircleOfFifths keyGuess={keyGuess} currentChord={currentChord} />
         ) : neckView === "chord" ? (
           <>
@@ -539,7 +543,7 @@ const styles = StyleSheet.create({
   inlayFretNumber: { color: colors.amber, fontWeight: "700" },
   landmarkNote: { color: colors.textDim, fontWeight: "700" },
   neckControls: { flexDirection: "row", flexWrap: "wrap", gap: 10, marginBottom: 12 },
-  toggle: { flexDirection: "row", gap: 6 },
+  toggle: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   toggleOption: {
     paddingVertical: 6,
     paddingHorizontal: 10,
