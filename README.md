@@ -254,6 +254,6 @@ such as Expo/React Native or FastAPI/Starlette.
 - Review `git status` and inspect the complete diff; retain only intended
   changes.
 - Keep `.env`, keys, tokens, private data, and `backend/uploads/` out of Git.
-- Decide on a repository license before accepting outside contributions.
+- The code is under the [MIT license](./LICENSE).
 - Do not publish a public backend until authentication, access control,
   CORS, storage, privacy, and cost limits are addressed.
