@@ -1,5 +1,5 @@
 import React from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import { Platform, StyleSheet, Text, View, type TextStyle } from "react-native";
 
 import { colors } from "@/src/lib/api";
 import type { ChordSection } from "@/src/lib/api";
@@ -16,6 +16,9 @@ const MONO = Platform.select({
   android: "monospace",
   default: "monospace",
 }) as string;
+
+// Spaces place each chord over its word. Browsers squeeze them on one-line text.
+const KEEP_SPACES = Platform.select({ web: { whiteSpace: "pre" }, default: {} }) as TextStyle;
 
 export function ChordLyricView({
   sections,
@@ -61,7 +64,7 @@ export function ChordLyricView({
               testID={`chord-line-${sIdx}-${lIdx}`}
             >
               <Text
-                style={[styles.chords, { fontFamily: MONO }]}
+                style={[styles.chords, KEEP_SPACES, { fontFamily: MONO }]}
                 numberOfLines={1}
                 ellipsizeMode="clip"
               >
