@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { CircleOfFifths } from "@/src/components/CircleOfFifths";
-import { useWideLayout } from "@/src/components/SongPanels";
+import { usePanelSize, useWideLayout } from "@/src/components/SongPanels";
 import { colors, type ChordSection } from "@/src/lib/api";
 import {
   chordNumber,
@@ -216,6 +216,10 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart, live = false
   const [labelMode, setLabelMode] = useState<LabelMode>("notes");
   // Computer screens: this card is the right-hand panel, so it can be larger.
   const wide = useWideLayout();
+  // In the corner only the chord tiles show; the rest stays mounted but hidden.
+  const size = usePanelSize();
+  const mini = size === "mini";
+  const bigTiles = size === "large" && styles.chordValueBig;
 
   const numberOf = (chord: string | null) => chordNumber(keyGuess, chord);
   // Without a key there are no numbers, so every chord stays plain.
@@ -245,7 +249,7 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart, live = false
         <View style={[styles.chordTile, styles.currentTile]}>
           <Text style={styles.label}>{live ? "CURRENT · LIVE" : "CURRENT"}</Text>
           <View style={styles.chordValueRow}>
-            <Text style={[styles.chordValue, colorOf(currentChord)]} testID="current-chord">
+            <Text style={[styles.chordValue, bigTiles, colorOf(currentChord)]} testID="current-chord">
               {currentChord ?? "—"}
             </Text>
             <Text style={[styles.chordNumber, colorOf(currentChord)]}>{numberOf(currentChord)?.label}</Text>
@@ -254,7 +258,7 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart, live = false
         <View style={styles.chordTile}>
           <Text style={styles.label}>NEXT IN CHART</Text>
           <View style={styles.chordValueRow}>
-            <Text style={[styles.chordValue, colorOf(nextChord)]}>{nextChord ?? "—"}</Text>
+            <Text style={[styles.chordValue, bigTiles, colorOf(nextChord)]}>{nextChord ?? "—"}</Text>
             <Text style={[styles.chordNumber, colorOf(nextChord)]}>{numberOf(nextChord)?.label}</Text>
           </View>
         </View>
@@ -271,6 +275,7 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart, live = false
           </View>
         ) : null}
       </View>
+      <View style={mini && styles.hidden}>
 
       {/* Computer: key and tempo are already above the lyrics on the left. */}
       {wide ? null : (
@@ -399,6 +404,7 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart, live = false
           </>
         )}
       </View>
+      </View>
     </View>
   );
 }
@@ -417,6 +423,7 @@ const styles = StyleSheet.create({
   sectionWide: { marginTop: 12 },
   progressionChordWide: { fontSize: 22 },
   progressionWrap: { flexWrap: "wrap", rowGap: 8 },
+  hidden: { display: "none" },
   chordRow: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12 },
   chordTile: {
     minWidth: 124,
@@ -432,6 +439,7 @@ const styles = StyleSheet.create({
   currentTile: { borderColor: colors.amber, borderWidth: 2 },
   chordValueRow: { flexDirection: "row", alignItems: "baseline", gap: 8, marginTop: 2 },
   chordValue: { color: colors.text, fontSize: 28, fontWeight: "800" },
+  chordValueBig: { fontSize: 56 },
   chordNumber: { color: colors.textDim, fontSize: 16, fontWeight: "700" },
   mainChords: { paddingHorizontal: 4 },
   mainChordRow: { flexDirection: "row", gap: 14, marginTop: 8 },
