@@ -122,8 +122,8 @@ export default function Home() {
               />
             </View>
             <Text style={styles.heroHint}>
-              Record continuously — songs auto-split, chords & lyrics structure
-              themselves as more is heard.
+              Lyrics appear as you record. Press New Song when the next one
+              starts, and Re-structure afterwards for a chord chart.
             </Text>
           </View>
 

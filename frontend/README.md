@@ -23,7 +23,7 @@ local network, and run:
 corepack yarn start --lan
 ```
 
-The current web route is a UI preview; recording is disabled on web. Read the
+Recording works in the browser and on a phone. Read the
 root [README](../README.md) for backend setup, audio limitations, environment
 configuration, upload recovery limitations, storage retention, and test
 commands. The updated backend is required for safe mobile uploads.
