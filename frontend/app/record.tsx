@@ -413,7 +413,7 @@ export default function RecordScreen() {
               <View style={styles.songCard}>
                 <SongPanels
                   header={null}
-                  lyrics={<Text style={styles.placeholderSub}>Lyrics start in about 10 seconds.</Text>}
+                  lyrics={<Text style={styles.placeholderSub}>Lyrics follow about 10 seconds behind.</Text>}
                   guitar={
                     <ChordInsights
                       keyGuess={null}
