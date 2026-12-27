@@ -30,6 +30,7 @@ import { api, colors, type Song } from "@/src/lib/api";
 import { goBack } from "@/src/lib/navigation";
 import { clipQueue } from "@/src/lib/persistent-clip-queue";
 import { prepareToLeaveRecording, recoverRecording } from "@/src/lib/recording-recovery";
+import { showRestructureError } from "@/src/lib/show-alert";
 import { reconcileSong } from "@/src/lib/song-updates";
 import { initialCaptureUri } from "@/src/lib/web-capture";
 import { meterLevel } from "@/src/lib/meter";
@@ -478,6 +479,8 @@ export default function RecordScreen() {
                           setUploading(true);
                           const refined = await api.refineSong(song.id);
                           setSongs((prev) => reconcileSong(prev, refined));
+                        } catch (e) {
+                          showRestructureError(e);
                         } finally {
                           setUploading(false);
                         }

@@ -87,3 +87,17 @@ test("uploads a browser blob: recording as a real .webm file", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("a failed Re-structure shows the server's own explanation", async () => {
+  const originalFetch = globalThis.fetch;
+  const { api } = await import("./api.ts");
+  try {
+    globalThis.fetch = async () =>
+      new Response(JSON.stringify({ detail: "Claude's chart was cut off." }), { status: 502 });
+    await assert.rejects(api.refineSong("s1"), { message: "Claude's chart was cut off." });
+    globalThis.fetch = async () => new Response("Internal Server Error", { status: 500 });
+    await assert.rejects(api.refineSong("s1"), { message: "API 500: Internal Server Error" });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

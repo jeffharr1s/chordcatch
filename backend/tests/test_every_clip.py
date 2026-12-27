@@ -1,9 +1,12 @@
 """Item 0.9: every clip is transcribed, lyrics only grow, no chart while recording."""
 import io
+import json
+import unittest
 import uuid
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
-from fastapi import UploadFile
+from fastapi import HTTPException, UploadFile
 
 import server
 from tests import test_clip_upload_idempotency as base
@@ -81,3 +84,59 @@ class EveryClipTests(base.ClipUploadIdempotencyTests):
 # The parent class's own tests would run twice via this import; hide them here.
 for _name in [n for n in dir(base.ClipUploadIdempotencyTests) if n.startswith("test_")]:
     setattr(EveryClipTests, _name, None)
+
+
+class RestructureKeepsChartTests(unittest.IsolatedAsyncioTestCase):
+    """A failed Re-structure must leave the saved chart alone and say why."""
+
+    OLD_CHART = [{"section": "Verse", "lines": [{"chords": "Em", "lyrics": "old words"}]}]
+    GOOD_REPLY = json.dumps(
+        {"key": "G", "sections": [{"section": "Chorus", "lines": [{"chords": "G", "lyrics": "new"}]}]}
+    )
+
+    async def refine(self, reply=None, stop_reason="end_turn", error=None, key="test-key"):
+        songs = base.Collection()
+        songs.docs["song"] = {
+            "id": "song", "session_id": "session", "raw_lyrics": "la la",
+            "chart": self.OLD_CHART, "refinement_level": 2,
+        }
+        create = AsyncMock(side_effect=error, return_value=SimpleNamespace(
+            content=[SimpleNamespace(type="text", text=reply)], stop_reason=stop_reason,
+        ))
+        claude = SimpleNamespace(messages=SimpleNamespace(create=create))
+        with patch.object(server, "db", SimpleNamespace(songs=songs)), patch.object(
+            server, "ANTHROPIC_API_KEY", key
+        ), patch.object(server, "AsyncAnthropic", return_value=claude):
+            try:
+                await server.refine_song("song")
+                failure = None
+            except HTTPException as e:
+                failure = e
+        return songs.docs["song"]["chart"], failure
+
+    async def test_good_reply_replaces_the_chart(self):
+        chart, failure = await self.refine(self.GOOD_REPLY)
+        self.assertIsNone(failure)
+        self.assertEqual(chart[0]["section"], "Chorus")
+
+    async def test_failures_keep_the_old_chart(self):
+        cases = {
+            "cut off": dict(reply=self.GOOD_REPLY[:40], stop_reason="max_tokens"),
+            "cut off but still valid": dict(reply=self.GOOD_REPLY, stop_reason="max_tokens"),
+            "not JSON": dict(reply="Sorry, I can't do that."),
+            "JSON but not an object": dict(reply="[]"),
+            "no sections": dict(reply='{"key": "G", "sections": []}'),
+            "API error": dict(error=RuntimeError("secret detail")),
+        }
+        for name, kwargs in cases.items():
+            with self.subTest(name):
+                chart, failure = await self.refine(**kwargs)
+                self.assertEqual(chart, self.OLD_CHART)
+                self.assertEqual(failure.status_code, 502)
+                self.assertNotIn("secret", failure.detail)
+
+    async def test_missing_key_says_so(self):
+        chart, failure = await self.refine(self.GOOD_REPLY, key="")
+        self.assertEqual(chart, self.OLD_CHART)
+        self.assertEqual(failure.status_code, 503)
+        self.assertIn("ANTHROPIC_API_KEY", failure.detail)
