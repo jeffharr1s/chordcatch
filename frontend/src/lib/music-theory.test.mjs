@@ -9,6 +9,8 @@ import {
   getNextChartChord,
   getScaleNotes,
   parseKey,
+  keyDetails,
+  wheelPosition,
 } from "./music-theory.ts";
 
 test("parses major, minor, and flat keys", () => {
@@ -69,4 +71,44 @@ test("interval labels name each note's role relative to a root", () => {
 
 test("Mixolydian is available for blues and rock over dominant 7th chords", () => {
   assert.deepEqual(getScaleNotes("A", "mixolydian"), ["A", "B", "C#", "D", "E", "F#", "G"]);
+});
+test("places keys and chords on the circle of fifths", () => {
+  assert.deepEqual(wheelPosition("C"), { index: 0, minor: false });
+  assert.deepEqual(wheelPosition("G7"), { index: 1, minor: false });
+  assert.deepEqual(wheelPosition("Am"), { index: 0, minor: true }); // under C
+  assert.deepEqual(wheelPosition("A#"), { index: 10, minor: false }); // shown as Bb
+  assert.equal(wheelPosition(null), null);
+});
+
+test("places minor roots that wrap past B back onto the wheel", () => {
+  assert.deepEqual(wheelPosition("A#m"), { index: 7, minor: true }); // Bbm, under Db
+  assert.deepEqual(wheelPosition("Bm"), { index: 2, minor: true }); // under D
+});
+
+test("a spaced full-word minor key lands on the minor ring, not the major one", () => {
+  assert.deepEqual(wheelPosition("A minor"), { index: 0, minor: true }); // under C, same slot as "Am"
+});
+
+test("lists a key's notes and numbered chords", () => {
+  const a = keyDetails({ index: 3, minor: false });
+  assert.deepEqual(a.notes, ["A", "B", "C#", "D", "E", "F#", "G#"]);
+  assert.deepEqual(a.chords.map((c) => c.numeral), ["I", "ii", "iii", "IV", "V", "vi", "vii\u00b0"]);
+  assert.deepEqual(a.chords.map((c) => c.name), ["A", "Bm", "C#m", "D", "E", "F#m", "G#dim"]);
+  const am = keyDetails({ index: 0, minor: true });
+  assert.deepEqual(am.notes, ["A", "B", "C", "D", "E", "F", "G"]);
+  assert.deepEqual(am.chords.map((c) => c.name), ["Am", "Bdim", "C", "Dm", "Em", "F", "G"]);
+});
+
+test("spells flat keys with flats, not their sharp enharmonic equivalent", () => {
+  const f = keyDetails({ index: 11, minor: false }); // F major: one flat (Bb)
+  assert.deepEqual(f.notes, ["F", "G", "A", "Bb", "C", "D", "E"]);
+  assert.deepEqual(f.chords.map((c) => c.name), ["F", "Gm", "Am", "Bb", "C", "Dm", "Edim"]);
+  const bbm = keyDetails({ index: 7, minor: true }); // Bb minor: same signature as Db major
+  assert.deepEqual(bbm.notes, ["Bb", "C", "Db", "Eb", "F", "Gb", "Ab"]);
+});
+
+test("spells a minor key's sharps using its own key signature", () => {
+  const dsm = keyDetails({ index: 6, minor: true }); // D# minor: same signature as F# major (6 sharps)
+  assert.deepEqual(dsm.notes, ["D#", "E#", "F#", "G#", "A#", "B", "C#"]);
+  assert.deepEqual(dsm.chords.map((c) => c.name), ["D#m", "E#dim", "F#", "G#m", "A#m", "B", "C#"]);
 });

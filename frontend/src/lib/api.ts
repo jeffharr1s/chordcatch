@@ -31,6 +31,17 @@ export type Session = {
   song_count: number;
 };
 
+export type TranscriberSetting = {
+  selected: string | null;
+  options: {
+    id: string;
+    label: string;
+    cost_per_hour: number;
+    available: boolean;
+    key_name: string;
+  }[];
+};
+
 export type ClipResult = {
   session_id: string;
   song: Song;
@@ -58,9 +69,21 @@ async function requestWithTimeout<T>(
   }
 }
 
+// The backend explains failures as {"detail": "..."}; validation errors use a list instead.
+function serverDetail(text: string): string | null {
+  try {
+    const detail: unknown = JSON.parse(text)?.detail;
+    return typeof detail === "string" ? detail : null;
+  } catch {
+    return null;
+  }
+}
+
 async function json<T>(res: Response): Promise<T> {
   if (!res.ok) {
     const text = await res.text();
+    const detail = serverDetail(text);
+    if (detail) throw new Error(detail);
     throw new Error(`API ${res.status}: ${text.slice(0, 200)}`);
   }
   return (await res.json()) as T;
@@ -113,15 +136,18 @@ export const api = {
     });
   },
   async listSessions(): Promise<Session[]> {
-    const res = await fetch(`${BASE}/api/sessions`);
-    return json<Session[]>(res);
+    return requestWithTimeout(`${BASE}/api/sessions`, {}, 15000, json<Session[]>);
   },
   async getSession(id: string): Promise<{ session: Session; songs: Song[] }> {
-    const res = await fetch(`${BASE}/api/sessions/${id}`);
-    return json(res);
+    return requestWithTimeout(
+      `${BASE}/api/sessions/${id}`,
+      {},
+      15000,
+      json<{ session: Session; songs: Song[] }>,
+    );
   },
   async deleteSession(id: string): Promise<void> {
-    await fetch(`${BASE}/api/sessions/${id}`, { method: "DELETE" });
+    await json(await fetch(`${BASE}/api/sessions/${id}`, { method: "DELETE" }));
   },
   async uploadClip(
     sessionId: string,
@@ -174,6 +200,23 @@ export const api = {
         }
         throw new Error("Invalid clip upload status response");
       },
+    );
+  },
+  async getTranscriber(): Promise<TranscriberSetting> {
+    return requestWithTimeout(
+      `${BASE}/api/settings/transcriber`, {}, 15000, json<TranscriberSetting>,
+    );
+  },
+  async setTranscriber(id: string): Promise<TranscriberSetting> {
+    return requestWithTimeout(
+      `${BASE}/api/settings/transcriber`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id }),
+      },
+      15000,
+      json<TranscriberSetting>,
     );
   },
   async refineSong(songId: string): Promise<Song> {

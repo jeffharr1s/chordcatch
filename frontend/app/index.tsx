@@ -12,6 +12,7 @@ import { Feather } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 
+import { LoadError } from "@/src/components/LoadError";
 import { ModeToggle, type RecordMode } from "@/src/components/ModeToggle";
 import { RecordButton } from "@/src/components/RecordButton";
 import { Waveform } from "@/src/components/Waveform";
@@ -27,6 +28,19 @@ export default function Home() {
   const router = useRouter();
   const [mode, setMode] = useState<RecordMode>("identify");
   const [sessions, setSessions] = useState<Session[]>([]);
+  const [failed, setFailed] = useState(false);
+
+  const loadSessions = useCallback(async (isActive: () => boolean = () => true) => {
+    try {
+      const list = await api.listSessions();
+      if (!isActive()) return;
+      setSessions(list);
+      setFailed(false);
+    } catch (e) {
+      console.warn("Could not load sessions", e);
+      if (isActive()) setFailed(true);
+    }
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -36,17 +50,12 @@ export default function Home() {
         if (active && (saved === "identify" || saved === "listen")) {
           setMode(saved);
         }
-        try {
-          const list = await api.listSessions();
-          if (active) setSessions(list);
-        } catch {
-          if (active) setSessions([]);
-        }
+        await loadSessions(() => active);
       })();
       return () => {
         active = false;
       };
-    }, []),
+    }, [loadSessions]),
   );
 
   const handleModeChange = (m: RecordMode) => {
@@ -122,8 +131,8 @@ export default function Home() {
               />
             </View>
             <Text style={styles.heroHint}>
-              Record continuously — songs auto-split, chords & lyrics structure
-              themselves as more is heard.
+              Lyrics appear as you record. Press New Song when the next one
+              starts, and Re-structure afterwards for a chord chart.
             </Text>
           </View>
 
@@ -137,7 +146,9 @@ export default function Home() {
             </Pressable>
           </View>
 
-          {sessions.length === 0 ? (
+          {failed ? (
+            <LoadError onRetry={() => loadSessions()} />
+          ) : sessions.length === 0 ? (
             <View style={styles.emptyCard}>
               <Feather name="disc" size={28} color={colors.textDim} />
               <Text style={styles.emptyTitle}>No sessions yet</Text>

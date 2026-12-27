@@ -23,8 +23,10 @@ import os
 import re
 import shutil
 import tempfile
+import threading
 import time
 import uuid
+import wave
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -65,6 +67,7 @@ ACR_HOST = os.environ.get("ACRCLOUD_HOST", "")
 ACR_KEY = os.environ.get("ACRCLOUD_ACCESS_KEY", "")
 ACR_SECRET = os.environ.get("ACRCLOUD_ACCESS_SECRET", "")
 OPENAI_API_KEY = os.environ.get("OPENAI_API_KEY", "")
+GROQ_API_KEY = os.environ.get("GROQ_API_KEY", "")
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 
 client = AsyncIOMotorClient(MONGO_URL)
@@ -226,7 +229,7 @@ def acrcloud_identify(file_path: str) -> Optional[Dict[str, Any]]:
 # here as they show up in recordings.
 PHANTOM_PHRASES = re.compile(
     r"|".join([
-        r"\bthanks? (you )?(so much )?for watching\b",
+        r"\bthanks? (you )?((all|everyone|guys) )?((so|very) much )?for (watching|listening)\b",
         r"\blike,? (and )?subscribe\b",
         r"\bshare,? and subscribe\b",
         r"\bsubscribe to (my|our|the) channel\b",
@@ -255,15 +258,55 @@ def strip_phantom_phrases(text: str) -> str:
     return " ".join(kept)
 
 
+# Services that can turn a clip into lyrics, best value first: the first one
+# with a key is used until the user picks another in Settings. Costs are rough
+# US dollars per hour of recording, shown for reference (checked 2026-12-24).
+class Transcriber(BaseModel):
+    id: str
+    provider: str
+    label: str
+    model: str
+    cost_per_hour: float
+
+
+TRANSCRIBERS = [
+    Transcriber(id="groq-turbo", provider="groq", label="Groq: Whisper Large v3 Turbo",
+                model="whisper-large-v3-turbo", cost_per_hour=0.04),
+    Transcriber(id="groq-large", provider="groq", label="Groq: Whisper Large v3",
+                model="whisper-large-v3", cost_per_hour=0.11),
+    Transcriber(id="openai-mini", provider="openai", label="OpenAI: GPT-4o mini Transcribe",
+                model="gpt-4o-mini-transcribe", cost_per_hour=0.18),
+    Transcriber(id="openai-whisper", provider="openai", label="OpenAI: Whisper",
+                model="whisper-1", cost_per_hour=0.36),
+]
+
+
+def transcriber_key(option: Transcriber) -> str:
+    return GROQ_API_KEY if option.provider == "groq" else OPENAI_API_KEY
+
+
+async def current_transcriber() -> Optional[Transcriber]:
+    """The user's choice if its key is set, else the first option with a key."""
+    usable = [t for t in TRANSCRIBERS if transcriber_key(t)]
+    saved = await db.settings.find_one({"_id": "app"}) or {}
+    chosen = [t for t in usable if t.id == saved.get("transcriber")]
+    return next(iter(chosen + usable), None)
+
+
 async def whisper_transcribe(file_path: str) -> str:
-    if not OPENAI_API_KEY:
-        return ""
     try:
-        oai = AsyncOpenAI(api_key=OPENAI_API_KEY)
+        option = await current_transcriber()
+        if option is None:
+            return ""
+        # Groq accepts the same requests as OpenAI, at its own address.
+        oai = AsyncOpenAI(
+            api_key=transcriber_key(option),
+            base_url="https://api.groq.com/openai/v1" if option.provider == "groq" else None,
+        )
         with open(file_path, "rb") as fh:
             result = await oai.audio.transcriptions.create(
                 file=fh,
-                model="whisper-1",
+                model=option.model,
                 response_format="json",
                 # Without this Whisper guesses the language per clip and
                 # sometimes writes music as Korean/Japanese text.
@@ -430,6 +473,10 @@ def _extract_json(raw: str) -> Optional[Dict[str, Any]]:
         return None
 
 
+class ChartError(Exception):
+    """No usable chart. The message is shown to the user."""
+
+
 async def generate_chord_chart(
     *,
     lyrics: str,
@@ -437,8 +484,9 @@ async def generate_chord_chart(
     artist: Optional[str],
     refinement_level: int,
 ) -> Dict[str, Any]:
+    """Return {"key", "sections"} with at least one section, or raise ChartError."""
     if not ANTHROPIC_API_KEY:
-        return {"key": None, "sections": []}
+        raise ChartError("ANTHROPIC_API_KEY is not set in backend/.env.")
 
     if refinement_level >= 2:
         instruction = (
@@ -469,7 +517,8 @@ async def generate_chord_chart(
     # the higher-quality Sonnet. This roughly halves the wait while recording.
     fast = refinement_level < 2
     model = "claude-haiku-4-5-20251001" if fast else "claude-sonnet-4-6"
-    max_tokens = 1200 if fast else 2000
+    # A whole song's chart needs far more than 2000 tokens; only used ones cost money.
+    max_tokens = 1200 if fast else 8000
 
     try:
         ant = AsyncAnthropic(api_key=ANTHROPIC_API_KEY)
@@ -482,9 +531,13 @@ async def generate_chord_chart(
         raw = message.content[0].text if message.content else ""
     except Exception as e:  # noqa: BLE001
         logger.warning("Claude chord generation failed: %s", e)
-        return {"key": None, "sections": []}
+        raise ChartError("Claude could not be reached or refused the request.") from e
 
-    parsed = _extract_json(raw) or {}
+    if message.stop_reason == "max_tokens":
+        raise ChartError("This song is too long: Claude's chart was cut off.")
+    parsed = _extract_json(raw)
+    if not isinstance(parsed, dict):
+        parsed = {}
     sections = parsed.get("sections") or []
     cleaned: List[Dict[str, Any]] = []
     for s in sections:
@@ -505,6 +558,8 @@ async def generate_chord_chart(
             cleaned.append(
                 {"section": str(s.get("section") or "Section"), "lines": cleaned_lines}
             )
+    if not cleaned:
+        raise ChartError("Claude's reply did not contain a usable chart.")
     return {"key": parsed.get("key"), "sections": cleaned}
 
 
@@ -517,6 +572,48 @@ async def root():
 @api_router.get("/clip-upload-capabilities")
 async def clip_upload_capabilities():
     return {"protocol": 1}
+
+
+class TranscriberOption(BaseModel):
+    id: str
+    label: str
+    cost_per_hour: float
+    available: bool  # its API key is set in backend/.env
+    key_name: str
+
+
+class TranscriberSetting(BaseModel):
+    selected: Optional[str]
+    options: List[TranscriberOption]
+
+
+class TranscriberChoice(BaseModel):
+    id: str
+
+
+@api_router.get("/settings/transcriber", response_model=TranscriberSetting)
+async def get_transcriber():
+    current = await current_transcriber()
+    return TranscriberSetting(
+        selected=current.id if current else None,
+        options=[
+            TranscriberOption(
+                id=t.id, label=t.label, cost_per_hour=t.cost_per_hour,
+                available=bool(transcriber_key(t)), key_name=f"{t.provider.upper()}_API_KEY",
+            )
+            for t in TRANSCRIBERS
+        ],
+    )
+
+
+@api_router.put("/settings/transcriber", response_model=TranscriberSetting)
+async def set_transcriber(body: TranscriberChoice):
+    if not any(t.id == body.id and transcriber_key(t) for t in TRANSCRIBERS):
+        raise HTTPException(status_code=400, detail="That service is unknown or has no API key")
+    await db.settings.update_one(
+        {"_id": "app"}, {"$set": {"transcriber": body.id}}, upsert=True
+    )
+    return await get_transcriber()
 
 
 @api_router.post("/sessions", response_model=SessionOut)
@@ -843,13 +940,20 @@ async def refine_song(song_id: str):
         raise HTTPException(status_code=404, detail="Song not found")
 
     new_level = 2
-    chart_payload = await generate_chord_chart(
-        lyrics=song.get("raw_lyrics", ""),
-        title=song.get("title"),
-        artist=song.get("artist"),
-        refinement_level=new_level,
-    )
-    song["chart"] = chart_payload.get("sections", [])
+    try:
+        chart_payload = await generate_chord_chart(
+            lyrics=song.get("raw_lyrics", ""),
+            title=song.get("title"),
+            artist=song.get("artist"),
+            refinement_level=new_level,
+        )
+    except ChartError as e:
+        # Nothing is saved, so the chart the song already has stays.
+        raise HTTPException(
+            status_code=502 if ANTHROPIC_API_KEY else 503,
+            detail=f"{e} Your chart was not changed.",
+        ) from e
+    song["chart"] = chart_payload["sections"]
     song["key_guess"] = song.get("audio_key") or chart_payload.get("key")
     song["refinement_level"] = new_level
     song["updated_at"] = now_iso()
@@ -1023,6 +1127,40 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+def warm_up_audio() -> None:
+    """Analyse one second of noise so the first real clip isn't slow.
+
+    librosa loads and compiles itself on first use, which took about 12 s on
+    the first clip after a restart and about 1 s on every clip after it.
+    """
+    path = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+            path = tmp.name
+        with wave.open(path, "wb") as wav:
+            wav.setnchannels(1)
+            wav.setsampwidth(2)
+            wav.setframerate(22050)
+            wav.writeframes(os.urandom(22050 * 2))
+        detect_bpm(path)
+        analyze_harmony(path)
+        logger.info("Audio analysis is warmed up")
+    except Exception as e:  # noqa: BLE001
+        logger.warning("Audio warm-up failed: %r", e)
+    finally:
+        if path:
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
+
+
+@app.on_event("startup")
+async def start_audio_warm_up():
+    # In the background, so the server answers right away.
+    threading.Thread(target=warm_up_audio, daemon=True).start()
 
 
 @app.on_event("shutdown")
