@@ -41,7 +41,7 @@ from pymongo.errors import DuplicateKeyError
 from starlette.middleware.cors import CORSMiddleware
 
 from openai import AsyncOpenAI
-from anthropic import AsyncAnthropic
+from anthropic import APIStatusError, AsyncAnthropic
 
 # Heavy local deps — imported lazily inside helper functions to keep cold start fast.
 # librosa  -> BPM detection
@@ -477,6 +477,21 @@ class ChartError(Exception):
     """No usable chart. The message is shown to the user."""
 
 
+def claude_failure(error: Exception) -> str:
+    """Why Claude refused, in words that say what to do about it."""
+    if "credit balance is too low" in str(error):
+        return (
+            "Your Anthropic API account is out of credit. Add credit in the Claude Console "
+            "under Billing (a Claude subscription does not cover this)."
+        )
+    status = error.status_code if isinstance(error, APIStatusError) else None
+    if status in (401, 403):
+        return "Claude rejected ANTHROPIC_API_KEY. Check the key in backend/.env."
+    if status in (429, 529):
+        return "Claude is busy or your usage limit is reached. Try again in a minute."
+    return "Claude could not be reached or refused the request."
+
+
 async def generate_chord_chart(
     *,
     lyrics: str,
@@ -531,7 +546,7 @@ async def generate_chord_chart(
         raw = message.content[0].text if message.content else ""
     except Exception as e:  # noqa: BLE001
         logger.warning("Claude chord generation failed: %s", e)
-        raise ChartError("Claude could not be reached or refused the request.") from e
+        raise ChartError(claude_failure(e)) from e
 
     if message.stop_reason == "max_tokens":
         raise ChartError("This song is too long: Claude's chart was cut off.")
