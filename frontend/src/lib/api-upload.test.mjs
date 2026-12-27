@@ -101,3 +101,39 @@ test("a failed Re-structure shows the server's own explanation", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("deleteSession reports a failure instead of pretending it worked", async () => {
+  const originalFetch = globalThis.fetch;
+  const { api } = await import("./api.ts");
+  try {
+    globalThis.fetch = async () => new Response("boom", { status: 500 });
+    await assert.rejects(api.deleteSession("s1"), /API 500/);
+    globalThis.fetch = async () => new Response('{"deleted":true}', { status: 200 });
+    await api.deleteSession("s1");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("loading sessions gives up when the backend never responds", async (t) => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (url, options) =>
+    new Promise((_, reject) => {
+      options?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+    });
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const { api } = await import("./api.ts");
+    for (const load of [() => api.listSessions(), () => api.getSession("s1")]) {
+      const pending = load();
+      const outcome = Promise.race([
+        pending.then(() => "loaded", () => "gave up"),
+        new Promise((resolve) => setImmediate(() => resolve("still waiting"))),
+      ]);
+      t.mock.timers.tick(15000);
+      assert.equal(await outcome, "gave up");
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
