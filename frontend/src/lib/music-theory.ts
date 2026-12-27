@@ -216,6 +216,15 @@ export function mainChords(key: string | null | undefined): string[] {
   return [chords[0], chords[3], chords[4]].map((chord) => chord.name);
 }
 
+// Frets to put your hand at: where the key's pentatonic falls on the low E
+// string (3, 5, 8, 10, 12 in A minor). They move with the key.
+export function positionFrets(key: string | null | undefined, frets: number): number[] {
+  const parsed = parseKey(key);
+  if (!parsed) return [];
+  const notes = getScaleNotes(key, parsed.minor ? "minor-pentatonic" : "major-pentatonic");
+  return Array.from({ length: frets }, (_, i) => i + 1).filter((fret) => notes.includes(NOTES[(4 + fret) % 12]));
+}
+
 const LETTERS = ["C", "D", "E", "F", "G", "A", "B"];
 const SHARP_ORDER = ["F", "C", "G", "D", "A", "E", "B"];
 const FLAT_ORDER = ["B", "E", "A", "D", "G", "C", "F"];
