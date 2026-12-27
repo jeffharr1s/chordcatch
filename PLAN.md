@@ -12,12 +12,14 @@ fretboard. Phone support stays, but the computer is the main screen.
 
 ## Workflow (applies to every item)
 
-1. One small item per branch and PR, testable by a human in 5–10 minutes. Split it if it's bigger.
-2. Write the **how to test it** note below before writing code.
+Changed 2026-12-27: `main` always has everything, and the human tests `main`.
+
+1. Start from the latest `main`. One active ChordCatch session at a time.
+2. One small item per branch and PR. Write the **how to test it** note before the code.
 3. Make the smallest change that meets the goal.
-4. CI (lint, type-check, unit tests) must be green, plus any safe live checks the assistant can run.
-5. **The human does a short live check** and marks the item verified or broken.
-6. Merge only after it passes, then confirm the PR shows as merged. Nothing new starts while a verification is waiting.
+4. Merge when CI is green and any safe live checks pass, then confirm the PR shows as merged.
+5. The human tests `main` and marks items verified or broken. Broken: fix or undo that piece first.
+6. End every session by updating **Current status** below. Work is saved to GitHub whether or not it works: finished work through a PR, unfinished work on its own branch. [scripts/sync-work.ps1](./scripts/sync-work.ps1) does the saving; see [docs/autosave.md](./docs/autosave.md).
 
 Never report something as tested, merged or saved unless it was. New ideas go
 to BACKLOG.md, not into the current item.
@@ -30,7 +32,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 ## Current status
 
-**Waiting on:** nothing. Next: 0.9d (circle of fifths), 0.10, then the practice player (P1-P6), then 0.8 and 0.11-0.13.
+**Waiting on:** the human's check of `main` (0.9d circle of fifths, lyrics service picker, delete and Re-structure, 0.12 live chord). Next: 0.10, then the practice player (P1-P6), then 0.8 and 0.11-0.13.
 
 ## Items
 
@@ -66,7 +68,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 - [x] **0.9c Key from the whole song, not one clip.** The key is worked out from each 10 s clip alone, so it jumps (last 20 clips of the 0.9 test: B, A#, Bm, D, Dm, F, Am). Accumulate across the song so the key settles. Chords per clip stay per clip.
   - *Test:* record 2-3 minutes of a song whose key you know. **Pass:** the key may change in the first 30 s or so, then stays put, and it's the right key or its relative (e.g. C and Am). **Broken:** it keeps jumping after the first minute.
   - *How:* each clip adds its 12-note profile to a running total kept with the song; the key is worked out from that total, and a new key must beat the current one by a small margin (so C / Am can't flip back and forth). *Checked on the 105 real clips from the 0.9 test:* the old per-clip key changed 66 times (A#m, A#, Bm, B, Gm); the new one settled on Bm after 4 clips and changed once. Needs a backend restart to test.
-- [ ] **0.9d Circle of fifths popup.** Requested and design approved 2026-12-19 (moved up from roadmap item 8). A "Circle of fifths" button under the chord progression opens a wheel over the guitar panel; the lyrics stay visible. Outer ring: major keys; inner ring: relative minors. Comes after 0.9c, because the wheel follows the key and a jumping key would spin it at random.
+- [ ] **0.9d Circle of fifths popup.** *In `main` since 2026-12-27; waiting for the human's check.* Requested and design approved 2026-12-19 (moved up from roadmap item 8). A "Circle of fifths" button under the chord progression opens a wheel over the guitar panel; the lyrics stay visible. Outer ring: major keys; inner ring: relative minors. Comes after 0.9c, because the wheel follows the key and a jumping key would spin it at random.
   - **Auto:** the wheel turns to put the song's key at the top (Am at the top for a song in A minor) and mostly stays still; the chord playing now lights up and moves around it.
   - **Manual:** dragging the wheel or clicking a key switches to manual and it stays there. Clicking the centre goes back to auto.
   - Under the wheel: the notes and the numbered chords (I, ii, iii, IV…) of the key at the top. The neck keeps following the song, even in manual.

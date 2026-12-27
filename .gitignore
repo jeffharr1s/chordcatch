@@ -92,3 +92,18 @@ credentials.json
 
 # Generated user audio; never commit recordings.
 /backend/uploads/
+
+# Recordings stay on this computer (the repository is public)
+*.m4a
+*.webm
+*.mp3
+*.wav
+*.aac
+*.ogg
+*.flac
+*.mp4
+*.caf
+*.3gp
+
+# Personal Claude Code settings
+.claude/settings.local.json
