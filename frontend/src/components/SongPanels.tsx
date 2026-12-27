@@ -102,6 +102,7 @@ export function SongPanels({ header, lyrics, guitar, follow }: Props) {
           {header}
           <ScrollView
             ref={lyricsScroll}
+            nestedScrollEnabled
             style={[styles.lyricsScroll, lyricsSize === "mini" && styles.lyricsScrollMini]}
             onContentSizeChange={() => {
               if (follow && lyricsSize === "mini") lyricsScroll.current?.scrollToEnd({ animated: false });

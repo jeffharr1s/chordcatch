@@ -442,7 +442,7 @@ const styles = StyleSheet.create({
   chordValueBig: { fontSize: 56 },
   chordNumber: { color: colors.textDim, fontSize: 16, fontWeight: "700" },
   mainChords: { paddingHorizontal: 4 },
-  mainChordRow: { flexDirection: "row", gap: 14, marginTop: 8 },
+  mainChordRow: { flexDirection: "row", flexWrap: "wrap", gap: 14, marginTop: 8 },
   mainChord: { color: colors.text, fontSize: 16, fontWeight: "700" },
   metaRow: {
     flexDirection: "row",
