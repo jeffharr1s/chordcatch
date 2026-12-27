@@ -159,10 +159,66 @@ function parseChord(value: string | null | undefined): ParsedKey | null {
   const rootIndex = NOTES.indexOf(root);
   if (rootIndex < 0) return null;
 
-  const quality = match[3].toLowerCase();
+  const quality = match[3].trim().toLowerCase();
   return {
     root,
     rootIndex,
     minor: /^m(?!aj)|^min/.test(quality),
+  };
+}
+
+// Circle of fifths: slot 0 is C (top) and each step clockwise is a fifth up.
+// Each slot holds a major key (outer ring) and its relative minor (inner ring).
+export const FIFTHS_MAJOR = ["C", "G", "D", "A", "E", "B", "F#", "Db", "Ab", "Eb", "Bb", "F"];
+export const FIFTHS_MINOR = ["Am", "Em", "Bm", "F#m", "C#m", "G#m", "D#m", "Bbm", "Fm", "Cm", "Gm", "Dm"];
+
+export type WheelPosition = { index: number; minor: boolean };
+
+// Where a chord or key sits on the wheel. Only major/minor matters (G7 is under G).
+export function wheelPosition(chord: string | null | undefined): WheelPosition | null {
+  const parsed = parseChord(chord);
+  if (!parsed) return null;
+  // A minor key shares a slot with the major key 3 semitones above it.
+  const majorRoot = parsed.minor ? (parsed.rootIndex + 3) % 12 : parsed.rootIndex;
+  return { index: (majorRoot * 7) % 12, minor: parsed.minor };
+}
+
+const MAJOR_DEGREES = {
+  qualities: ["", "m", "m", "", "", "m", "dim"],
+  numerals: ["I", "ii", "iii", "IV", "V", "vi", "vii\u00b0"],
+};
+const MINOR_DEGREES = {
+  qualities: ["m", "dim", "", "m", "m", "", ""],
+  numerals: ["i", "ii\u00b0", "III", "iv", "v", "VI", "VII"],
+};
+
+const LETTERS = ["C", "D", "E", "F", "G", "A", "B"];
+const SHARP_ORDER = ["F", "C", "G", "D", "A", "E", "B"];
+const FLAT_ORDER = ["B", "E", "A", "D", "G", "C", "F"];
+
+// A key's 7-note scale, spelled with the letters and sharps/flats its own key
+// signature uses (so G major reads G A B C D E F#, never Gb). sharps is
+// negative for a flat signature, e.g. -5 = 5 flats (Db major, Bb minor...).
+function diatonicScale(rootLetter: string, sharps: number): string[] {
+  const start = LETTERS.indexOf(rootLetter);
+  const scale = Array.from({ length: 7 }, (_, i) => LETTERS[(start + i) % 7]);
+  const accidentals = sharps >= 0 ? SHARP_ORDER.slice(0, sharps) : FLAT_ORDER.slice(0, -sharps);
+  const suffix = sharps >= 0 ? "#" : "b";
+  return scale.map((letter) => (accidentals.includes(letter) ? letter + suffix : letter));
+}
+
+// Sharps (0-6) or flats (-1..-5) in the signature at this wheel slot; a minor
+// key shares its relative major's signature, which is why this ignores `minor`.
+const signatureAt = (index: number) => (index <= 6 ? index : index - 12);
+
+// The notes and numbered chords of the key in one wheel slot.
+export function keyDetails({ index, minor }: WheelPosition) {
+  const degrees = minor ? MINOR_DEGREES : MAJOR_DEGREES;
+  const name = minor ? FIFTHS_MINOR[index] : FIFTHS_MAJOR[index];
+  const notes = diatonicScale(name[0], signatureAt(index));
+  return {
+    name,
+    notes,
+    chords: notes.map((note, i) => ({ name: note + degrees.qualities[i], numeral: degrees.numerals[i] })),
   };
 }

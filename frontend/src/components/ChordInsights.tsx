@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { CircleOfFifths } from "@/src/components/CircleOfFifths";
 import { useWideLayout } from "@/src/components/SongPanels";
 import { colors, type ChordSection } from "@/src/lib/api";
 import {
@@ -185,7 +186,7 @@ function Toggle<T extends string>({
   );
 }
 
-type NeckView = "scale" | "chord";
+type NeckView = "scale" | "chord" | "circle";
 type LabelMode = "notes" | "intervals";
 export function ChordInsights({ keyGuess, currentChord, bpm, chart }: Props) {
   const progression = useMemo(() => getChartProgression(chart), [chart]);
@@ -274,20 +275,26 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart }: Props) {
             options={[
               { value: "scale", label: "Scale" },
               { value: "chord", label: "Chord tones (arpeggio)" },
+              { value: "circle", label: "Circle of fifths" },
             ]}
             value={neckView}
             onChange={setNeckView}
           />
-          <Toggle
-            options={[
-              { value: "notes", label: "Notes" },
-              { value: "intervals", label: "Intervals" },
-            ]}
-            value={labelMode}
-            onChange={setLabelMode}
-          />
+          {/* Notes/Intervals labels the neck, so the circle has no use for it. */}
+          {neckView === "circle" ? null : (
+            <Toggle
+              options={[
+                { value: "notes", label: "Notes" },
+                { value: "intervals", label: "Intervals" },
+              ]}
+              value={labelMode}
+              onChange={setLabelMode}
+            />
+          )}
         </View>
-        {neckView === "chord" ? (
+        {neckView === "circle" ? (
+          <CircleOfFifths keyGuess={keyGuess} currentChord={currentChord} />
+        ) : neckView === "chord" ? (
           <>
             <View style={styles.scaleHeading}>
               <Text style={styles.sectionTitle}>
