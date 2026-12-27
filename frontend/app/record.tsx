@@ -34,6 +34,7 @@ import { showRestructureError } from "@/src/lib/show-alert";
 import { reconcileSong } from "@/src/lib/song-updates";
 import { initialCaptureUri } from "@/src/lib/web-capture";
 import { meterLevel } from "@/src/lib/meter";
+import { useLiveChord } from "@/src/lib/use-live-chord";
 
 // Length of each rolling audio chunk (ms). Short enough for fast feedback,
 // long enough for Whisper / ACRCloud to have a chance.
@@ -71,6 +72,8 @@ export default function RecordScreen() {
   const [captureOwned, setCaptureOwned] = useState(false);
   const isWeb = Platform.OS === "web";
   const [newSongArmed, setNewSongArmed] = useState(false);
+  // The clips' chord is 10-15 s old; this one comes straight from the mic.
+  const live = useLiveChord(recording);
 
   // refs so async callbacks see latest values
   const recordingRef = useRef(false);
@@ -310,6 +313,7 @@ export default function RecordScreen() {
     try {
       await clipQueue.markCapture(activeClipRef.current);
       setNewSongArmed(true);
+      live.startSong();
       Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     } catch (error) {
       console.warn("Could not save song boundary", error);
@@ -405,7 +409,24 @@ export default function RecordScreen() {
               }
             }}
           >
-            {songs.length === 0 ? (
+            {songs.length === 0 && recording && live.chord ? (
+              <View style={styles.songCard}>
+                <SongPanels
+                  header={null}
+                  lyrics={<Text style={styles.placeholderSub}>Lyrics follow about 10 seconds behind.</Text>}
+                  guitar={
+                    <ChordInsights
+                      keyGuess={null}
+                      currentChord={live.chord}
+                      bpm={null}
+                      chart={[]}
+                      live
+                      heard={live.heard}
+                    />
+                  }
+                />
+              </View>
+            ) : songs.length === 0 ? (
               <View style={styles.placeholder}>
                 <Text style={styles.placeholderTitle}>
                   {recording
@@ -462,9 +483,13 @@ export default function RecordScreen() {
                     guitar={
                       <ChordInsights
                         keyGuess={song.key_guess}
-                        currentChord={song.current_chord}
+                        currentChord={
+                          (recording && song === currentSong && live.chord) || song.current_chord
+                        }
                         bpm={song.bpm}
                         chart={song.chart}
+                        live={recording && song === currentSong && live.chord !== null}
+                        heard={song === currentSong ? live.heard : undefined}
                       />
                     }
                   />
