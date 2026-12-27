@@ -9,3 +9,7 @@ export function showAlert(title: string, message: string): void {
     Alert.alert(title, message);
   }
 }
+
+export function showRestructureError(error: unknown): void {
+  showAlert("Could not re-structure", error instanceof Error ? error.message : String(error));
+}
