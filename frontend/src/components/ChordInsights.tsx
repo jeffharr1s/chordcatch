@@ -21,6 +21,8 @@ type Props = {
   currentChord: string | null;
   bpm: number | null;
   chart: ChordSection[];
+  live?: boolean; // currentChord comes straight from the mic
+  heard?: string[]; // chords heard so far, shown until there is a chart
 };
 
 const STRINGS = [
@@ -188,15 +190,19 @@ function Toggle<T extends string>({
 
 type NeckView = "scale" | "chord" | "circle";
 type LabelMode = "notes" | "intervals";
-export function ChordInsights({ keyGuess, currentChord, bpm, chart }: Props) {
-  const progression = useMemo(() => getChartProgression(chart), [chart]);
+export function ChordInsights({ keyGuess, currentChord, bpm, chart, live = false, heard = [] }: Props) {
+  const charted = useMemo(() => getChartProgression(chart), [chart]);
+  const showHeard = charted.length === 0 && heard.length > 0;
+  const progression = showHeard ? heard : charted;
   const parsedKey = parseKey(keyGuess);
   const [selectedScale, setSelectedScale] = useState<ScaleName | null>(null);
   const defaultScale: ScaleName = parsedKey?.minor ? "minor-pentatonic" : "major-pentatonic";
   const activeScale = selectedScale ?? defaultScale;
   const scale = SCALE_OPTIONS.find((option) => option.name === activeScale)!;
-  const nextChord = getNextChartChord(progression, currentChord);
-  const currentIndex = findCurrentChartIndex(progression, currentChord);
+  const nextChord = getNextChartChord(charted, currentChord);
+  const currentIndex = showHeard
+    ? heard.length - 1
+    : findCurrentChartIndex(charted, currentChord);
   const displayKey = keyGuess?.trim() || "—";
   const scaleNotes = getScaleNotes(keyGuess, activeScale);
   const tones = chordTones(currentChord);
@@ -224,7 +230,7 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart }: Props) {
     <View style={[styles.card, wide && styles.cardWide]} testID="jam-callout">
       <View style={styles.chordRow}>
         <View style={[styles.currentChord, wide && styles.currentChordWide]}>
-          <Text style={styles.label}>CURRENT</Text>
+          <Text style={styles.label}>{live ? "CURRENT · LIVE" : "CURRENT"}</Text>
           <Text style={[styles.currentValue, wide && styles.currentValueWide]} testID="current-chord">
             {currentChord ?? "—"}
           </Text>
@@ -250,14 +256,14 @@ export function ChordInsights({ keyGuess, currentChord, bpm, chart }: Props) {
         </View>
       )}
 
-      {wide && progression.length === 0 ? null : (
+      {(wide && charted.length === 0) || showHeard ? null : (
         <Text style={styles.caption}>
           “Next” follows the generated chart order after the detected chord; it is not a live prediction.
         </Text>
       )}
 
       <View style={[styles.section, wide && styles.sectionWide]}>
-        <Text style={styles.sectionTitle}>CHORD PROGRESSION</Text>
+        <Text style={styles.sectionTitle}>{showHeard ? "CHORDS HEARD" : "CHORD PROGRESSION"}</Text>
         {progression.length === 0 ? (
           <Text style={styles.emptyText}>Waiting for a chord chart.</Text>
         ) : wide ? (
