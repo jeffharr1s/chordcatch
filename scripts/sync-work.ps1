@@ -6,6 +6,9 @@
 param([switch]$Start, [switch]$Save)
 
 $ErrorActionPreference = 'Continue'
+# Fail with a message instead of waiting for a sign-in nobody sees.
+$env:GIT_TERMINAL_PROMPT = '0'
+$env:GCM_INTERACTIVE = 'never'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 
 # The repository is public: stop if anything added looks like a key.
@@ -41,8 +44,8 @@ function Save-Folder($folder) {
     $kept = @()
     if ($changes.Count -gt 0) {
         git add --all 2>$null | Out-Null
-        # Recordings and very large files stay on this computer.
-        foreach ($file in @(git -c core.quotepath=off diff --cached --name-only --diff-filter=AM)) {
+        # New recordings and very large files stay on this computer.
+        foreach ($file in @(git -c core.quotepath=off diff --cached --name-only --diff-filter=A)) {
             $size = if (Test-Path -LiteralPath $file) { (Get-Item -LiteralPath $file -Force).Length } else { 0 }
             if ($file -match $audioPattern -or $size -gt 5MB) {
                 git reset --quiet -- $file 2>$null | Out-Null
