@@ -17,12 +17,13 @@ import * as Sharing from "expo-sharing";
 import { ChordLyricView } from "@/src/components/ChordLyricView";
 import { ChordInsights } from "@/src/components/ChordInsights";
 import { SongPanels } from "@/src/components/SongPanels";
+import { LoadError } from "@/src/components/LoadError";
 import { ClipPlayer } from "@/src/components/ClipPlayer";
 import { ShareChartButton } from "@/src/components/ShareChartButton";
 import { api, colors, type Session, type Song } from "@/src/lib/api";
 import { downloadPdf } from "@/src/lib/file-sharing";
 import { goBack } from "@/src/lib/navigation";
-import { showAlert } from "@/src/lib/show-alert";
+import { showAlert, showRestructureError } from "@/src/lib/show-alert";
 
 export default function SessionDetail() {
   const router = useRouter();
@@ -31,6 +32,7 @@ export default function SessionDetail() {
   const [session, setSession] = useState<Session | null>(null);
   const [songs, setSongs] = useState<Song[]>([]);
   const [loading, setLoading] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [refining, setRefining] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
 
@@ -40,6 +42,10 @@ export default function SessionDetail() {
       const res = await api.getSession(sessionId);
       setSession(res.session);
       setSongs(res.songs);
+      setFailed(false);
+    } catch (e) {
+      console.warn("Could not load the session", e);
+      setFailed(true);
     } finally {
       setLoading(false);
     }
@@ -56,6 +62,8 @@ export default function SessionDetail() {
     try {
       const updated = await api.refineSong(songId);
       setSongs((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    } catch (e) {
+      showRestructureError(e);
     } finally {
       setRefining(null);
     }
@@ -124,6 +132,8 @@ export default function SessionDetail() {
           <View style={styles.empty}>
             <ActivityIndicator color={colors.amber} />
           </View>
+        ) : failed ? (
+          <LoadError onRetry={refresh} />
         ) : songs.length === 0 ? (
           <View style={styles.empty}>
             <Text style={styles.emptyText}>No songs in this session.</Text>
