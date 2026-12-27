@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  chordNumber,
   chordTones,
   findCurrentChartIndex,
   intervalLabel,
@@ -10,6 +11,7 @@ import {
   getScaleNotes,
   parseKey,
   keyDetails,
+  mainChords,
   wheelPosition,
 } from "./music-theory.ts";
 
@@ -111,4 +113,20 @@ test("spells a minor key's sharps using its own key signature", () => {
   const dsm = keyDetails({ index: 6, minor: true }); // D# minor: same signature as F# major (6 sharps)
   assert.deepEqual(dsm.notes, ["D#", "E#", "F#", "G#", "A#", "B", "C#"]);
   assert.deepEqual(dsm.chords.map((c) => c.name), ["D#m", "E#dim", "F#", "G#m", "A#m", "B", "C#"]);
+});
+
+test("numbers chords by their place in the key", () => {
+  const labels = (key, chords) => chords.map((c) => chordNumber(key, c)?.label ?? null);
+  assert.deepEqual(labels("G", ["G", "C", "D7", "Em", "F#dim", "A#"]), ["1", "4", "5", "6m", "7", null]);
+  assert.deepEqual(labels("Gm", ["Gm", "Cm", "D", "Dm", "Bb"]), ["1m", "4m", "5", "5m", "3"]);
+  assert.equal(chordNumber("Bb", "D#")?.degree, 4); // Eb, as the mic names it
+  assert.equal(chordNumber(null, "G"), null);
+  assert.equal(chordNumber("G", null), null);
+});
+
+test("lists the 1, 4 and 5 chords of a key", () => {
+  assert.deepEqual(mainChords("G"), ["G", "C", "D"]);
+  assert.deepEqual(mainChords("Gm"), ["Gm", "Cm", "Dm"]);
+  assert.deepEqual(mainChords("A# major"), ["Bb", "Eb", "F"]);
+  assert.deepEqual(mainChords(null), []);
 });

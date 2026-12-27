@@ -6,6 +6,8 @@ import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import httpx
+from anthropic import APIStatusError
 from fastapi import HTTPException, UploadFile
 
 import server
@@ -134,6 +136,22 @@ class RestructureKeepsChartTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(chart, self.OLD_CHART)
                 self.assertEqual(failure.status_code, 502)
                 self.assertNotIn("secret", failure.detail)
+
+    async def test_refusals_say_what_to_do(self):
+        def refused(status, message):
+            response = httpx.Response(status, request=httpx.Request("POST", "http://claude.test"))
+            return APIStatusError(message, response=response, body=None)
+
+        cases = {
+            "out of credit": refused(400, "Your credit balance is too low to access the Anthropic API."),
+            "backend/.env": refused(401, "invalid x-api-key"),
+            "Try again": refused(429, "rate limited"),
+        }
+        for expected, error in cases.items():
+            with self.subTest(expected):
+                chart, failure = await self.refine(error=error)
+                self.assertEqual(chart, self.OLD_CHART)
+                self.assertIn(expected, failure.detail)
 
     async def test_missing_key_says_so(self):
         chart, failure = await self.refine(self.GOOD_REPLY, key="")
