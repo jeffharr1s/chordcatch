@@ -23,9 +23,9 @@ class WhisperTranscribeTests(unittest.TestCase):
             fh.write(b"fake audio")
             path = fh.name
         try:
-            with patch.object(server, "OPENAI_API_KEY", "test-key"), patch.object(
-                server, "AsyncOpenAI", return_value=fake_client
-            ):
+            with patch.object(
+                server, "current_transcriber", new=AsyncMock(return_value=server.TRANSCRIBERS[0])
+            ), patch.object(server, "AsyncOpenAI", return_value=fake_client):
                 text = asyncio.run(server.whisper_transcribe(path))
         finally:
             os.unlink(path)

@@ -4,7 +4,7 @@ import { useRouter } from "expo-router";
 import { Feather } from "@expo/vector-icons";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { colors } from "@/src/lib/api";
+import { api, colors, type TranscriberSetting } from "@/src/lib/api";
 import { goBack } from "@/src/lib/navigation";
 import {
   getMicDeviceId,
@@ -15,6 +15,69 @@ import {
 } from "@/src/lib/music-mic";
 
 const isWeb = Platform.OS === "web";
+
+// Which service turns the recording into lyrics. Saved on the backend, so it
+// applies to every device.
+function TranscriberPicker() {
+  const [setting, setSetting] = useState<TranscriberSetting | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    api.getTranscriber().then(setSetting).catch(() =>
+      setError("Could not load the lyrics services. Is the backend running?"),
+    );
+  }, []);
+
+  const choose = async (id: string) => {
+    setSaving(true);
+    try {
+      setSetting(await api.setTranscriber(id));
+      setError(null);
+    } catch {
+      setError("Could not save that choice. Is the backend running?");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <>
+      <Text style={[styles.sectionTitle, styles.nextSection]}>LYRICS SERVICE</Text>
+      <Text style={styles.hint}>
+        Turns what it hears into lyrics, starting with the next clip. Costs are estimates per hour of recording.
+      </Text>
+      {setting?.options.map((o) => {
+        const active = o.id === setting.selected;
+        return (
+          <Pressable
+            key={o.id}
+            testID={`transcriber-${o.id}`}
+            onPress={() => choose(o.id)}
+            disabled={!o.available || saving}
+            style={[styles.option, active && styles.optionActive, !o.available && styles.optionOff]}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: active, disabled: !o.available || saving }}
+          >
+            <Feather
+              name={active ? "check-circle" : "circle"}
+              size={18}
+              color={active ? colors.amber : colors.textDim}
+            />
+            <View style={{ flex: 1 }}>
+              <Text style={[styles.optionText, active && styles.optionTextActive]}>{o.label}</Text>
+              {!o.available && (
+                <Text style={styles.cost}>Needs {o.key_name} in backend/.env</Text>
+              )}
+            </View>
+            <Text style={styles.cost}>about ${o.cost_per_hour.toFixed(2)}/hour</Text>
+          </Pressable>
+        );
+      })}
+      {error && <Text style={styles.warning}>{error}</Text>}
+    </>
+  );
+}
 
 export default function SettingsScreen() {
   const router = useRouter();
@@ -114,6 +177,8 @@ export default function SettingsScreen() {
             {error && <Text style={styles.warning}>{error}</Text>}
           </>
         )}
+
+        <TranscriberPicker />
       </ScrollView>
     </SafeAreaView>
   );
@@ -162,6 +227,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: colors.border,
   },
+  optionOff: { opacity: 0.5 },
+  nextSection: { marginTop: 20 },
+  cost: { color: colors.textDim, fontSize: 13 },
   optionActive: { borderColor: colors.amber, backgroundColor: "rgba(245,158,11,0.08)" },
   optionText: { color: colors.text, fontSize: 15, flexShrink: 1 },
   optionTextActive: { color: colors.amber, fontWeight: "700" },
