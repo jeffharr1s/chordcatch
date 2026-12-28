@@ -34,7 +34,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 
 2026-12-27: test recordings erased from GitHub history (old pull-request copies need GitHub Support). Re-structure needs credit on the Anthropic API account. Merged: chord numbers and colors; resizable panels (B20); neck highlights (B22); finger positions (P5).
 
-**Waiting on:** the human's check of `main` (panels, chord numbers, neck highlights, finger positions, 0.12 live chord, circle of fifths, lyrics service picker, delete, Re-structure).
+**Waiting on:** the human's check of `main` (panels, chord numbers, neck highlights, finger positions, 0.12 live chord, lyrics service picker, delete, Re-structure).
 
 **Next:** the pop-out window (B21), then 0.10 and P1.
 
@@ -72,7 +72,7 @@ view (lyrics left, guitar info pinned right). The user approved this layout on
 - [x] **0.9c Key from the whole song, not one clip.** The key is worked out from each 10 s clip alone, so it jumps (last 20 clips of the 0.9 test: B, A#, Bm, D, Dm, F, Am). Accumulate across the song so the key settles. Chords per clip stay per clip.
   - *Test:* record 2-3 minutes of a song whose key you know. **Pass:** the key may change in the first 30 s or so, then stays put, and it's the right key or its relative (e.g. C and Am). **Broken:** it keeps jumping after the first minute.
   - *How:* each clip adds its 12-note profile to a running total kept with the song; the key is worked out from that total, and a new key must beat the current one by a small margin (so C / Am can't flip back and forth). *Checked on the 105 real clips from the 0.9 test:* the old per-clip key changed 66 times (A#m, A#, Bm, B, Gm); the new one settled on Bm after 4 clips and changed once. Needs a backend restart to test.
-- [ ] **0.9d Circle of fifths popup.** *In `main` since 2026-12-27; waiting for the human's check.* Requested and design approved 2026-12-19 (moved up from roadmap item 8). A "Circle of fifths" button under the chord progression opens a wheel over the guitar panel; the lyrics stay visible. Outer ring: major keys; inner ring: relative minors. Comes after 0.9c, because the wheel follows the key and a jumping key would spin it at random.
+- [x] **0.9d Circle of fifths.** Requested and design approved 2026-12-19 (moved up from roadmap item 8). Built as a "Circle of fifths" view next to Scale and Chord tones, in place of the fretboard (the design said popup); the lyrics stay visible. Outer ring: major keys; inner ring: relative minors. Comes after 0.9c, because the wheel follows the key and a jumping key would spin it at random.
   - **Auto:** the wheel turns to put the song's key at the top (Am at the top for a song in A minor) and mostly stays still; the chord playing now lights up and moves around it.
   - **Manual:** dragging the wheel or clicking a key switches to manual and it stays there. Clicking the centre goes back to auto.
   - Under the wheel: the notes and the numbered chords (I, ii, iii, IV…) of the key at the top. The neck keeps following the song, even in manual.
@@ -163,4 +163,5 @@ Items 8, 9, 4–7, 10, 11 are listed in ROADMAP.md and move here when they're ne
 | 0.9a | 2026-12-19 | Verified (human: "0.9a verified") | PR #45. Three small bot findings moved to B13 |
 | 0.9b | 2026-12-19 | Verified (human: "0.9b verified") | PR #47. Browser check with a fake mic: before the fix both recordings went into one song, after it they make two. Three Sourcery findings (two browser tabs recording at once; a failed start can leave an empty song) moved to B16 |
 | 0.9c | 2026-12-20 | Verified (human: key stayed steady in a live browser recording) | PR #48. Review fixes: clips with NaN notes are skipped; test now checks every clip reaches the total. Two review findings moved to B17, two declined (old songs are not continued since 0.9b; rollback is theoretical). Offline check on the 105 clips from the 0.9 test: old key changed 66 times, new one settled on Bm after 4 clips and changed once |
+| 0.9d | 2026-12-28 | Verified (human: "passes") | PR #49. Touch dragging on a phone not tested |
 | 0.7 | 2026-12-18 | Verified (human: works; waveform now reacts to the real mic) | PR #43. Waveform was decorative; made it a real level meter for this check. 3 review fixes + README; 3 comments skipped (rare timing / cross-tab), 1 wrong (based on stale README) |
