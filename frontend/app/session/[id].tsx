@@ -69,6 +69,18 @@ export default function SessionDetail() {
     }
   };
 
+  const undo = async (songId: string) => {
+    setRefining(songId);
+    try {
+      const updated = await api.undoRestructure(songId);
+      setSongs((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    } catch (e) {
+      showRestructureError(e);
+    } finally {
+      setRefining(null);
+    }
+  };
+
   const exportSetlist = async () => {
     if (!session) return;
     setExporting(true);
@@ -206,6 +218,17 @@ export default function SessionDetail() {
                     {refining === song.id ? "Restructuring…" : "Re-structure"}
                   </Text>
                 </Pressable>
+                {song.can_undo && (
+                  <Pressable
+                    testID={`session-undo-refine-${song.id}`}
+                    style={styles.refineBtn}
+                    onPress={() => undo(song.id)}
+                    disabled={refining === song.id}
+                  >
+                    <Feather name="rotate-ccw" size={14} color={colors.amber} />
+                    <Text style={styles.refineText}>Undo</Text>
+                  </Pressable>
+                )}
                 <ShareChartButton
                   songId={song.id}
                   title={song.title || `Song ${idx + 1}`}

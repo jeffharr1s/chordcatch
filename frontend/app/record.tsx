@@ -519,6 +519,27 @@ export default function RecordScreen() {
                       </Text>
                     </Pressable>
                   )}
+                  {song === currentSong && !recording && song.can_undo && (
+                    <Pressable
+                      testID={`undo-refine-song-${song.id}`}
+                      style={styles.refineBtn}
+                      disabled={restructuring}
+                      onPress={async () => {
+                        try {
+                          setRestructuring(true);
+                          const undone = await api.undoRestructure(song.id);
+                          setSongs((prev) => reconcileSong(prev, undone));
+                        } catch (e) {
+                          showRestructureError(e);
+                        } finally {
+                          setRestructuring(false);
+                        }
+                      }}
+                    >
+                      <Feather name="rotate-ccw" size={14} color={colors.amber} />
+                      <Text style={styles.refineText}>Undo re-structure</Text>
+                    </Pressable>
+                  )}
                 </View>
               ))
             )}

@@ -70,6 +70,40 @@ class EveryClipTests(base.ClipUploadIdempotencyTests):
         self.assertEqual((saved["raw_lyrics"], saved["clip_count"]), ("one a\none b", 2))
         self.assertEqual((second.raw_lyrics, second.clip_count), ("two a\ntwo b", 2))
 
+    async def test_undo_puts_back_what_restructure_replaced(self):
+        first = await self.send("true")
+        song_id = first.song.id
+        bad = {"key": "C", "sections": [{"section": "Fragment", "lines": [{"chords": "", "lyrics": "no music"}]}]}
+        with patch.object(server, "generate_chord_chart", new=AsyncMock(return_value=bad)):
+            refined = await server.refine_song(song_id)
+        self.assertTrue(refined.can_undo)
+        undone = await server.undo_restructure(song_id)
+        self.assertEqual((undone.chart, undone.refinement_level), ([], 0))
+        self.assertEqual(undone.raw_lyrics, "lyrics")
+        self.assertFalse(undone.can_undo)
+        self.assertGreaterEqual(undone.updated_at, refined.updated_at)  # the app drops older ones
+        with self.assertRaises(HTTPException) as again:
+            await server.undo_restructure(song_id)
+        self.assertEqual(again.exception.status_code, 409)
+
+    async def test_undo_after_restructuring_twice_returns_to_the_start(self):
+        first = await self.send("true")
+        chart = {"key": "C", "sections": [{"section": "V", "lines": [{"chords": "C", "lyrics": "x"}]}]}
+        with patch.object(server, "generate_chord_chart", new=AsyncMock(return_value=chart)):
+            await server.refine_song(first.song.id)
+            await server.refine_song(first.song.id)
+        undone = await server.undo_restructure(first.song.id)
+        self.assertEqual((undone.chart, undone.refinement_level), ([], 0))
+
+    async def test_new_lyrics_drop_the_undo(self):
+        # The saved chart no longer matches the lyrics once more words arrive.
+        first = await self.send("true")
+        chart = {"key": "C", "sections": [{"section": "V", "lines": [{"chords": "C", "lyrics": "x"}]}]}
+        with patch.object(server, "generate_chord_chart", new=AsyncMock(return_value=chart)):
+            await server.refine_song(first.song.id)
+        result = await self.send("false")
+        self.assertFalse(result.song.can_undo)
+
     async def test_song_recognition_keeps_its_schedule(self):
         recognised = []
         clip = 0

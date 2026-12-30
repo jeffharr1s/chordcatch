@@ -115,6 +115,7 @@ class SongOut(BaseModel):
     refinement_level: int = 0
     clip_count: int = 0
     clip_urls: List[str] = []
+    can_undo: bool = False
     created_at: str
     updated_at: str
 
@@ -156,6 +157,7 @@ def public_song(doc: Dict[str, Any]) -> SongOut:
         refinement_level=doc.get("refinement_level", 0),
         clip_count=doc.get("clip_count", 0),
         clip_urls=clip_urls,
+        can_undo=bool(doc.get("before_restructure")),
         created_at=doc.get("created_at", ""),
         updated_at=doc.get("updated_at", ""),
     )
@@ -894,6 +896,7 @@ async def process_clip(
             # shows a chart in place of the raw lines, so retire it.
             song_doc["chart"] = []
             song_doc["refinement_level"] = 0
+            song_doc["before_restructure"] = None
         if song_doc.get("audio_key"):
             song_doc["key_guess"] = song_doc["audio_key"]
 
@@ -968,6 +971,13 @@ async def refine_song(song_id: str):
             status_code=502 if ANTHROPIC_API_KEY else 503,
             detail=f"{e} Your chart was not changed.",
         ) from e
+    # Kept so Undo can put it back. A second Re-structure keeps the first copy,
+    # or two bad charts in a row would leave no way back.
+    song["before_restructure"] = song.get("before_restructure") or {
+        "chart": song.get("chart", []),
+        "key_guess": song.get("key_guess"),
+        "refinement_level": song.get("refinement_level", 0),
+    }
     song["chart"] = chart_payload["sections"]
     song["key_guess"] = song.get("audio_key") or chart_payload.get("key")
     song["refinement_level"] = new_level
@@ -975,6 +985,7 @@ async def refine_song(song_id: str):
     await db.songs.update_one(
         {"id": song_id},
         {"$set": {
+            "before_restructure": song["before_restructure"],
             "chart": song["chart"],
             "key_guess": song["key_guess"],
             "refinement_level": song["refinement_level"],
@@ -982,6 +993,19 @@ async def refine_song(song_id: str):
         }},
     )
     return public_song(song)
+
+
+@api_router.post("/songs/{song_id}/undo-restructure", response_model=SongOut)
+async def undo_restructure(song_id: str):
+    song = await db.songs.find_one({"id": song_id}, {"_id": 0})
+    if not song:
+        raise HTTPException(status_code=404, detail="Song not found")
+    previous = song.get("before_restructure")
+    if not previous:
+        raise HTTPException(status_code=409, detail="There is nothing to undo.")
+    changes = {**previous, "before_restructure": None, "updated_at": now_iso()}
+    await db.songs.update_one({"id": song_id}, {"$set": changes})
+    return public_song({**song, **changes})
 
 
 @api_router.get("/songs/{song_id}", response_model=SongOut)

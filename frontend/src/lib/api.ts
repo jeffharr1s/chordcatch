@@ -18,6 +18,7 @@ export type Song = {
   current_chord: string | null;
   bpm: number | null;
   refinement_level: number;
+  can_undo?: boolean;
   clip_count: number;
   clip_urls: string[];
   created_at: string;
@@ -221,6 +222,12 @@ export const api = {
   },
   async refineSong(songId: string): Promise<Song> {
     const res = await fetch(`${BASE}/api/songs/${songId}/refine`, {
+      method: "POST",
+    });
+    return json<Song>(res);
+  },
+  async undoRestructure(songId: string): Promise<Song> {
+    const res = await fetch(`${BASE}/api/songs/${songId}/undo-restructure`, {
       method: "POST",
     });
     return json<Song>(res);
