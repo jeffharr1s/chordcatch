@@ -29,6 +29,8 @@ import { Waveform } from "@/src/components/Waveform";
 import { api, colors, type Song } from "@/src/lib/api";
 import { goBack } from "@/src/lib/navigation";
 import { clipQueue } from "@/src/lib/persistent-clip-queue";
+import { uploadStatusText } from "@/src/lib/upload-status";
+import type { QueueSnapshot } from "@/src/lib/clip-queue";
 import { prepareToLeaveRecording, recoverRecording } from "@/src/lib/recording-recovery";
 import { showRestructureError } from "@/src/lib/show-alert";
 import { reconcileSong } from "@/src/lib/song-updates";
@@ -67,6 +69,7 @@ export default function RecordScreen() {
   const [elapsed, setElapsed] = useState(0);
   const [restructuring, setRestructuring] = useState(false);
   const [queuePending, setQueuePending] = useState(0);
+  const [uploadQueue, setUploadQueue] = useState<QueueSnapshot | null>(null);
   const [transitioning, setTransitioning] = useState(false);
   const [recordingError, setRecordingError] = useState<string | null>(null);
   const [captureOwned, setCaptureOwned] = useState(false);
@@ -104,6 +107,7 @@ export default function RecordScreen() {
   useEffect(() => {
     const unsubscribeQueue = clipQueue.subscribe((snapshot) => {
       setQueuePending(snapshot.pending);
+      setUploadQueue(snapshot);
     });
     const unsubscribeResults = clipQueue.onResult((clip, res) => {
       if (clip.sessionId !== sessionId) return;
@@ -396,6 +400,11 @@ export default function RecordScreen() {
       </View>
 
       <>
+          {uploadQueue && (
+            <Text style={styles.uploadStatus} testID="upload-status" accessibilityLiveRegion="polite">
+              {uploadStatusText(uploadQueue, recording)}
+            </Text>
+          )}
           <ScrollView
             ref={scrollRef}
             style={styles.scroll}
@@ -591,6 +600,12 @@ const styles = StyleSheet.create({
     fontSize: 15,
     fontWeight: "700",
     fontVariant: ["tabular-nums"],
+  },
+  uploadStatus: {
+    color: colors.textDim,
+    fontSize: 12,
+    textAlign: "center",
+    paddingVertical: 2,
   },
   iconBtn: {
     width: 30,
