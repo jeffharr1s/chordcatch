@@ -28,6 +28,8 @@ function Stop-WithError($message) {
 function Invoke-Step($label, $folder, [scriptblock]$command) {
     Write-Host "`n== $label" -ForegroundColor Cyan
     Push-Location (Join-Path $root $folder)
+    # Cleared first: a command that can't launch sets no exit code, which counts as failed.
+    $global:LASTEXITCODE = $null
     & $command
     $code = $LASTEXITCODE
     Pop-Location
