@@ -971,8 +971,9 @@ async def refine_song(song_id: str):
             status_code=502 if ANTHROPIC_API_KEY else 503,
             detail=f"{e} Your chart was not changed.",
         ) from e
-    # What this replaces is kept so Undo can put it back.
-    song["before_restructure"] = {
+    # Kept so Undo can put it back. A second Re-structure keeps the first copy,
+    # or two bad charts in a row would leave no way back.
+    song["before_restructure"] = song.get("before_restructure") or {
         "chart": song.get("chart", []),
         "key_guess": song.get("key_guess"),
         "refinement_level": song.get("refinement_level", 0),

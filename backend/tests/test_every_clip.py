@@ -86,6 +86,15 @@ class EveryClipTests(base.ClipUploadIdempotencyTests):
             await server.undo_restructure(song_id)
         self.assertEqual(again.exception.status_code, 409)
 
+    async def test_undo_after_restructuring_twice_returns_to_the_start(self):
+        first = await self.send("true")
+        chart = {"key": "C", "sections": [{"section": "V", "lines": [{"chords": "C", "lyrics": "x"}]}]}
+        with patch.object(server, "generate_chord_chart", new=AsyncMock(return_value=chart)):
+            await server.refine_song(first.song.id)
+            await server.refine_song(first.song.id)
+        undone = await server.undo_restructure(first.song.id)
+        self.assertEqual((undone.chart, undone.refinement_level), ([], 0))
+
     async def test_new_lyrics_drop_the_undo(self):
         # The saved chart no longer matches the lyrics once more words arrive.
         first = await self.send("true")
